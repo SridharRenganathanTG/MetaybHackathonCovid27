@@ -3,6 +3,7 @@ import OpenAI from 'openai';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { openBrowser, type Browser } from './browser.ts';
+import type { joinCall } from './livekit.ts';
 import { errInfo, log, logFile } from './log.ts';
 
 const llm = new OpenAI({ baseURL: process.env.LLM_BASE_URL, apiKey: process.env.LLM_API_KEY, maxRetries: 5 });
@@ -90,6 +91,12 @@ export class DemoSession {
 	private messages: OpenAI.ChatCompletionMessageParam[];
 	private tools: OpenAI.ChatCompletionTool[] = [];
 	busy = false;
+	/** Set when the session was started with a LiveKit room. */
+	call?: Awaited<ReturnType<typeof joinCall>>;
+
+	get context() {
+		return this.browser.context;
+	}
 
 	private constructor(url: string, productMap?: unknown) {
 		this.messages = [{ role: 'system', content: systemPrompt(url, productMap) }];
@@ -110,8 +117,9 @@ export class DemoSession {
 		return s;
 	}
 
-	close() {
+	async close() {
 		log(this.id, 'session.close');
+		await this.call?.close().catch((err) => log(this.id, 'call.close_failed', errInfo(err)));
 		return this.browser.close();
 	}
 

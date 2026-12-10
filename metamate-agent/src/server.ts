@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DemoSession } from './agent.ts';
+import { joinCall } from './livekit.ts';
 import { errInfo, log } from './log.ts';
 
 // shortcut: sessions live in memory on this machine (one headed browser each); move to a worker registry if we scale past one box.
@@ -14,7 +15,12 @@ const logId = (req: express.Request) => {
 	return id && sessions.has(id) ? id : 'server';
 };
 
-const StartBody = z.object({ url: z.url({ protocol: /^https?$/ }), productMap: z.unknown().optional() });
+const StartBody = z.object({
+	url: z.url({ protocol: /^https?$/ }),
+	productMap: z.unknown().optional(),
+	// LiveKit room to join: the browser is screen-shared there and the call chat drives the agent.
+	room: z.string().regex(/^[\w-]{1,64}$/).optional(),
+});
 const MessageBody = z.object({ text: z.string().trim().min(1).max(2000) });
 
 const app = express();
@@ -32,8 +38,40 @@ app.post('/sessions', async (req, res) => {
 	if (!body.success) return res.status(400).json({ error: z.prettifyError(body.error) });
 	const session = await DemoSession.start(body.data.url, body.data.productMap);
 	sessions.set(session.id, session);
+	if (body.data.room) {
+		try {
+			session.call = await joinCall(body.data.room, session.context, (text, from) => void chatTurn(session, text, from));
+			log(session.id, 'call.joined', { room: body.data.room });
+		} catch (err) {
+			log(session.id, 'call.join_failed', { room: body.data.room, ...errInfo(err) });
+			sessions.delete(session.id);
+			await session.close();
+			return res.status(502).json({ error: (err as Error).message });
+		}
+	}
 	res.status(201).json({ sessionId: session.id, model: process.env.LLM_MODEL });
 });
+
+// A chat message in the call is a turn like POST /messages; progress and the answer go back to the chat.
+async function chatTurn(session: DemoSession, text: string, from: string) {
+	const call = session.call!;
+	const say = (t: string) => call.say(t).catch((err) => log(session.id, 'call.say_failed', errInfo(err)));
+	log(session.id, 'call.chat', { from, text });
+	if (session.busy) return say('Still working on the last request, one moment.');
+	session.busy = true;
+	try {
+		const r = await session.ask(text, (e) => {
+			if (e.type === 'say') void say(e.text);
+			if (e.type === 'escalate') void say(`Bringing in a ${e.department} colleague: ${e.reason}`);
+		});
+		if (r.message && r.message !== r.narration.at(-1)) await say(r.message);
+	} catch (err) {
+		log(session.id, 'call.chat_failed', errInfo(err));
+		await say(`Sorry, something went wrong: ${(err as Error).message}`);
+	} finally {
+		session.busy = false;
+	}
+}
 
 app.post('/sessions/:id/messages', async (req, res) => {
 	const session = sessions.get(req.params.id);

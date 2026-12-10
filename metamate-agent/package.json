@@ -11,10 +11,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@livekit/rtc-node": "^1.2.4",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/mcp": "^0.0.86",
     "express": "^5.3.0",
+    "jpeg-js": "^0.4.4",
     "openai": "^7.72.0",
+    "playwright-core": "1.66.0-alpha-2026-11-18",
     "zod": "^4.6.7"
   },
   "devDependencies": {
