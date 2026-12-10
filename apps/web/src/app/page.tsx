@@ -2,7 +2,6 @@ import { Logo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useRouter } from "next/router";
 
 const steps = [
   {
@@ -23,8 +22,6 @@ const steps = [
 ];
 
 export default function Home() {
-  const router = useRouter();
-
   return (
     <div className="flex flex-1 flex-col">
       <header className="sticky top-0 z-20 border-b border-line/70 bg-canvas/80 backdrop-blur">
