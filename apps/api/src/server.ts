@@ -3,7 +3,12 @@ import app, { discoveryModule } from "./app.js";
 
 const PORT = Number(process.env.PORT || 4000);
 
-const server = app.listen(PORT, () => {
+// Express 5 passes listen errors (e.g. EADDRINUSE) to this callback instead of throwing.
+const server = app.listen(PORT, (error?: Error) => {
+  if (error) {
+    console.error(`MetaMate API could not listen on port ${PORT}: ${error.message}`);
+    process.exit(1);
+  }
   console.log(`MetaMate API running on port ${PORT}`);
 });
 

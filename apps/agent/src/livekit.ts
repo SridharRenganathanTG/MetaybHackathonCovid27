@@ -32,9 +32,17 @@ export async function joinCall(roomName: string, cdpPort: () => number | undefin
 	await room.localParticipant!.publishTrack(track, new TrackPublishOptions({ source: TrackSource.SOURCE_SCREENSHARE }));
 
 	let last: VideoFrame | undefined;
+	// A screencast frame can still arrive after close(); captureFrame on a closed source throws, and an
+	// uncaught throw here would crash the whole agent process (every session), so drop late frames.
+	let closed = false;
 	const push = (frame: VideoFrame) => {
+		if (closed) return;
 		last = frame;
-		source.captureFrame(frame, BigInt(Date.now() * 1000));
+		try {
+			source.captureFrame(frame, BigInt(Date.now() * 1000));
+		} catch {
+			closed = true;
+		}
 	};
 	const keepalive = setInterval(() => last && push(last), KEEPALIVE_MS);
 	const stopScreen = watchScreen(cdpPort, (data) => {
@@ -50,6 +58,7 @@ export async function joinCall(roomName: string, cdpPort: () => number | undefin
 	return {
 		say: (text: string) => room.localParticipant!.sendText(text, { topic: CHAT_TOPIC }).then(() => {}),
 		async close() {
+			closed = true;
 			clearInterval(keepalive);
 			stopScreen();
 			await source.close().catch(() => {});
