@@ -18,27 +18,45 @@ export const departmentLabel: Record<Department, string> = {
   business_analyst: "Business analysis",
 };
 
+export const departments: Department[] = ["sales", "product", "operations", "business_analyst"];
+
 /** Everything the call page reacts to, in the order it happens. */
 export type DemoEvent =
   | { type: "agent.thinking" }
   | { type: "agent.action"; action: BrowserAction; label: string }
   | { type: "agent.message"; text: string }
+  /** The agent finished its turn. */
+  | { type: "agent.done" }
+  /** MetaMate's voice started or stopped playing (live agent only). */
+  | { type: "agent.audio"; playing: boolean }
+  | { type: "agent.error"; message: string }
   | { type: "topic.shown"; topic: string }
-  | { type: "handoff.requested"; department: Department; reason: string; question: string }
+  /** A new picture of the agent's browser, base64 JPEG (live agent only). */
+  | { type: "screen.frame"; data: string }
+  /** What the prospect is saying right now, before they finish (live agent only). */
+  | { type: "prospect.hearing"; text: string }
+  /** The prospect finished speaking (live agent only). */
+  | { type: "prospect.said"; text: string }
+  | { type: "handoff.requested"; department: Department; reason: string; question: string; briefing?: string }
   | { type: "human.joined"; name: string; role: string }
   | { type: "human.message"; name: string; text: string }
   | { type: "session.ended" };
 
 /**
  * The call page only talks to this interface.
- * Today it's the mock agent; later swap in an adapter that calls the real API (Person 2 + Person 4).
+ * "mock" is scripted (browser speech on the page); "live" is the real metamate-agent (its own voice and screen).
  */
 export interface DemoAgent {
+  readonly kind: "mock" | "live";
   /** Start the session. Returns a cleanup function. */
   connect(onEvent: (event: DemoEvent) => void): () => void;
   /** The prospect asked something, by voice or text. */
   ask(text: string): void;
   end(): void;
+  /** Live only: stream the prospect's mic to the agent. */
+  setMic?(on: boolean): Promise<void>;
+  /** Live only: mute MetaMate's voice on this page. */
+  setMuted?(muted: boolean): void;
 }
 
 export type Speaker = "agent" | "prospect" | "human" | "system";

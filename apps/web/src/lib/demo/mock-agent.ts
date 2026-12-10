@@ -61,6 +61,7 @@ const pageTitle: Record<string, string> = {
 };
 
 export class MockDemoAgent implements DemoAgent {
+  readonly kind = "mock" as const;
   private emit: (e: DemoEvent) => void = () => {};
   private timers: ReturnType<typeof setTimeout>[] = [];
   private humanJoined = false;
@@ -154,9 +155,4 @@ export class MockDemoAgent implements DemoAgent {
     this.timers.forEach(clearTimeout);
     this.timers = [];
   }
-}
-
-/** The one place that decides which agent the call page uses. */
-export function createDemoAgent(_sessionId: string): DemoAgent {
-  return new MockDemoAgent();
 }

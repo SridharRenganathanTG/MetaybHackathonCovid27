@@ -7,7 +7,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useSpeech } from "@/hooks/use-speech";
 import { cn } from "@/lib/cn";
-import { createDemoAgent } from "@/lib/demo/mock-agent";
+import { createDemoAgent, getDemoTarget, type DemoTarget } from "@/lib/demo/agent";
 import type { AgentStatus, DemoAgent, DemoEvent, Handoff, Speaker, TranscriptLine } from "@/lib/demo/types";
 import { AgendaRail } from "./agenda-rail";
 import { AskBar } from "./agent-dock";
@@ -38,6 +38,13 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const [fullscreen, setFullscreen] = useState(false);
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);
+  // Live agent only
+  const [live, setLive] = useState(false);
+  const [frame, setFrame] = useState<string | null>(null);
+  const [hearing, setHearing] = useState("");
+  const [micOn, setMicOn] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [target, setTarget] = useState<DemoTarget | null>(null);
 
   const agentRef = useRef<DemoAgent | null>(null);
   const lineId = useRef(0);
@@ -46,6 +53,8 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const sendRef = useRef<(text: string) => void>(() => {});
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const spotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const agentAudio = useRef(false);
 
   const ended = status === "ended";
 
@@ -81,40 +90,86 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     spotTimer.current = setTimeout(() => setSpotlight(false), SPOTLIGHT_MS);
   }, []);
 
-  // Connect to the agent once the prospect presses Start.
+  const showError = useCallback((message: string) => {
+    setErrorText(message);
+    if (errorTimer.current) clearTimeout(errorTimer.current);
+    errorTimer.current = setTimeout(() => setErrorText(null), 8000);
+  }, []);
+
+  // Connect to the agent once the prospect presses Start (the agent itself is created inside that click).
   useEffect(() => {
-    if (!started) return;
-    const agent = createDemoAgent(sessionId);
-    agentRef.current = agent;
+    const agent = agentRef.current;
+    if (!started || !agent) return;
+    const isLive = agent.kind === "live";
 
     const onEvent = (e: DemoEvent) => {
       switch (e.type) {
         case "agent.thinking":
-          setStatus("thinking");
+          setStatus((s) => (s === "ended" ? s : "thinking"));
           break;
-        case "agent.action":
-          setStatus("acting");
+        case "agent.action": {
+          setStatus((s) => (s === "ended" ? s : agentAudio.current ? s : "acting"));
           setReady(true);
           setActionLabel(e.label);
-          if (e.action.type === "navigate") {
-            const target = e.action.target;
+          // Mock: targets are page ids. Live: match the URL or the clicked element to an agenda chapter.
+          const actionTarget = "target" in e.action ? e.action.target.toLowerCase() : "";
+          const target = isLive
+            ? chapters.find(
+                (c) =>
+                  actionTarget.includes(`/${c.id}`) ||
+                  `${actionTarget} ${e.label.toLowerCase()}`.includes(c.label.toLowerCase()),
+              )?.id
+            : e.action.type === "navigate"
+              ? e.action.target
+              : undefined;
+          if (target) {
             setPage(target);
             if (target !== "login") setVisited((v) => (v.includes(target) ? v : [...v, target]));
           }
           break;
+        }
         case "topic.shown":
           flashSpotlight();
           break;
         case "agent.message":
           setActionLabel(null);
-          setStatus("idle");
           addLine("agent", "MetaMate", e.text);
-          if (voiceOnRef.current) enqueueSpeech(e.text);
-          else showCaption("agent", "MetaMate", e.text);
+          if (isLive) {
+            // The live agent speaks with its own voice; we only show the words.
+            showCaption("agent", "MetaMate", e.text);
+          } else {
+            setStatus("idle");
+            if (voiceOnRef.current) enqueueSpeech(e.text);
+            else showCaption("agent", "MetaMate", e.text);
+          }
+          break;
+        case "agent.done":
+          setActionLabel(null);
+          setStatus((s) => (s === "ended" ? s : agentAudio.current ? "speaking" : "idle"));
+          break;
+        case "agent.audio":
+          agentAudio.current = e.playing;
+          setStatus((s) => (s === "ended" ? s : e.playing ? "speaking" : s === "speaking" ? "idle" : s));
+          break;
+        case "agent.error":
+          showError(e.message);
+          setStatus((s) => (s === "ended" ? s : agentAudio.current ? s : "idle"));
+          break;
+        case "screen.frame":
+          setFrame(e.data);
+          setReady(true);
+          break;
+        case "prospect.hearing":
+          setHearing(e.text);
+          break;
+        case "prospect.said":
+          setHearing("");
+          addLine("prospect", "You", e.text);
+          showCaption("prospect", "You", e.text);
           break;
         case "handoff.requested":
           setHandoff({ status: "requested", department: e.department, reason: e.reason, question: e.question });
-          addLine("system", "", `Bringing in ${e.department}`);
+          addLine("system", "", `Bringing in ${e.department}${e.briefing ? `: ${e.briefing}` : ""}`);
           break;
         case "human.joined":
           setHandoff((h) => (h ? { ...h, status: "joined", name: e.name, role: e.role } : h));
@@ -132,17 +187,13 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       }
     };
 
-    const disconnect = agent.connect(onEvent);
-    return () => {
-      disconnect();
-      agentRef.current = null;
-    };
-  }, [started, sessionId, addLine, enqueueSpeech, showCaption, flashSpotlight]);
+    return agent.connect(onEvent);
+  }, [started, addLine, enqueueSpeech, showCaption, flashSpotlight, showError]);
 
   const send = useCallback(
     (text: string) => {
       if (ended || !agentRef.current) return;
-      stopSpeaking(); // the prospect interrupted, so stop talking
+      if (agentRef.current.kind === "mock") stopSpeaking(); // the prospect interrupted, so stop talking
       addLine("prospect", "You", text);
       showCaption("prospect", "You", text);
       agentRef.current.ask(text);
@@ -156,6 +207,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     voiceOnRef.current = voiceOn;
+    agentRef.current?.setMuted?.(!voiceOn);
     if (!voiceOn) stopSpeaking();
   }, [voiceOn, stopSpeaking]);
 
@@ -165,6 +217,11 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [started, ended]);
+
+  // Which product and agent this page uses (read from the URL, so only in the browser)
+  useEffect(() => {
+    setTarget(getDemoTarget());
+  }, []);
 
   // Track real full screen (the prospect can leave it with Esc)
   useEffect(() => {
@@ -190,14 +247,39 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   }, [started, wakeControls]);
 
   function start(withMic: boolean) {
-    // Must run inside the click: browsers only allow full screen and speech after a user gesture.
+    // Must run inside the click: browsers only allow full screen and sound after a user gesture.
     void document.documentElement.requestFullscreen?.().catch(() => {});
-    if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    const agent = createDemoAgent(sessionId);
+    agentRef.current = agent;
+    setLive(agent.kind === "live");
+    if (agent.kind === "mock" && "speechSynthesis" in window) {
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    }
     const t = Date.now();
     setStartedAt(t);
     setNow(t);
     setStarted(true);
-    if (withMic) speech.startListening();
+    if (withMic) {
+      if (agent.kind === "live") {
+        setMicOn(true);
+        void agent.setMic?.(true);
+      } else {
+        speech.startListening();
+      }
+    }
+  }
+
+  function toggleMic() {
+    const agent = agentRef.current;
+    if (agent?.kind === "live") {
+      const next = !micOn;
+      setMicOn(next);
+      void agent.setMic?.(next);
+    } else if (speech.listening) {
+      speech.stopListening();
+    } else {
+      speech.startListening();
+    }
   }
 
   function toggleFullscreen() {
@@ -208,11 +290,21 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   function endCall() {
     stopSpeaking();
     speech.stopListening();
+    setMicOn(false);
     if (document.fullscreenElement) void document.exitFullscreen();
     agentRef.current?.end();
   }
 
-  if (!started) return <StartGate onStart={start} micSupported={speech.sttSupported} />;
+  // Live mode: Deepgram (on the agent) listens. Mock mode: the browser's own speech recognition.
+  const listening = live ? micOn : speech.listening;
+  const interim = live ? hearing : speech.interim;
+  const micSupported = live || speech.sttSupported;
+
+  const productName = target?.name ?? "StockPilot";
+  // The agenda lists StockPilot's sections, so it only makes sense when StockPilot is the product.
+  const showAgenda = productName === "StockPilot";
+
+  if (!started) return <StartGate onStart={start} micSupported={true} productName={productName} />;
 
   const statusText =
     status === "connecting"
@@ -225,7 +317,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             ? "Speaking"
             : status === "ended"
               ? "Call ended"
-              : speech.listening
+              : listening
                 ? "Listening"
                 : "Ready";
 
@@ -233,19 +325,19 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const agentBusy = status === "connecting" || status === "thinking" || status === "acting" || status === "speaking";
   const fresh = caption !== null && now - caption.at < 8000;
   const lastSpeaker = caption && caption.speaker !== "system" ? caption.speaker : null;
-  const barSpeaker: "agent" | "human" | "prospect" = speech.interim
+  const barSpeaker: "agent" | "human" | "prospect" = interim
     ? "prospect"
     : !agentBusy && fresh && lastSpeaker
       ? lastSpeaker
       : "agent";
   const barName =
     barSpeaker === "prospect" ? "You" : barSpeaker === "human" ? `${handoff?.name ?? "Teammate"} · ${handoff?.role ?? ""}` : "MetaMate";
-  const barStatus = barSpeaker === "agent" ? statusText : barSpeaker === "human" ? "Speaking" : speech.interim ? "Speaking" : "Asked";
-  const barActive = barSpeaker === "agent" ? status === "speaking" : barSpeaker === "prospect" ? Boolean(speech.interim) : fresh;
+  const barStatus = barSpeaker === "agent" ? statusText : barSpeaker === "human" ? "Speaking" : interim ? "Speaking" : "Asked";
+  const barActive = barSpeaker === "agent" ? status === "speaking" : barSpeaker === "prospect" ? Boolean(interim) : fresh;
   const barCaption = !captionsOn
     ? null
-    : speech.interim
-      ? `${speech.interim}…`
+    : interim
+      ? `${interim}…`
       : caption && caption.speaker === barSpeaker && (fresh || status === "speaking")
         ? caption.text
         : null;
@@ -260,7 +352,13 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       onTouchStart={wakeControls}
     >
       {/* The product, edge to edge */}
-      <ProductStage page={page} actionLabel={actionLabel} ready={ready} spotlight={spotlight} />
+      <ProductStage
+        page={page}
+        actionLabel={actionLabel}
+        ready={ready}
+        spotlight={spotlight}
+        frame={live ? frame : undefined}
+      />
 
       {/* Top controls: fade in on mouse move */}
       <div
@@ -271,7 +369,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       >
         <div className="flex items-center gap-2 rounded-full border border-white/10 bg-surface/80 py-1.5 pr-3 pl-1.5 shadow-panel backdrop-blur-xl">
           <LogoMark className="size-6" />
-          <span className="text-sm font-semibold">StockPilot demo</span>
+          <span className="text-sm font-semibold">{productName} demo</span>
           {ended ? (
             <Badge>Ended</Badge>
           ) : (
@@ -281,7 +379,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           )}
         </div>
 
-        <div className="hidden lg:block">
+        <div className={showAgenda ? "hidden lg:block" : "hidden"}>
           <AgendaRail
             chapters={chapters}
             current={page}
@@ -339,9 +437,9 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
       {/* Floating ask bar */}
       <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex flex-col items-center gap-2 px-6">
-        {speech.micError && (
+        {(errorText ?? (live ? null : speech.micError)) && (
           <p className="pointer-events-auto rounded-full bg-surface/90 px-3 py-1 text-xs text-warning backdrop-blur">
-            {speech.micError}
+            {errorText ?? speech.micError}
           </p>
         )}
         <div className="pointer-events-auto flex w-full justify-center">
@@ -352,9 +450,9 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             active={barActive}
             caption={barCaption}
             handoff={handoff}
-            listening={speech.listening}
-            sttSupported={speech.sttSupported}
-            onToggleMic={speech.listening ? speech.stopListening : speech.startListening}
+            listening={listening}
+            sttSupported={micSupported}
+            onToggleMic={toggleMic}
             onSend={send}
             disabled={ended}
           />
@@ -367,7 +465,15 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 }
 
 /** First screen: one click starts the demo in full screen (browsers need a click for full screen and sound). */
-function StartGate({ onStart, micSupported }: { onStart: (withMic: boolean) => void; micSupported: boolean }) {
+function StartGate({
+  onStart,
+  micSupported,
+  productName,
+}: {
+  onStart: (withMic: boolean) => void;
+  micSupported: boolean;
+  productName: string;
+}) {
   const [withMic, setWithMic] = useState(true);
 
   return (
@@ -381,7 +487,7 @@ function StartGate({ onStart, micSupported }: { onStart: (withMic: boolean) => v
       </div>
 
       <h1 className="relative mt-10 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-        Your live demo of <span className="text-gradient">StockPilot</span> is ready
+        Your live demo of <span className="text-gradient">{productName}</span> is ready
       </h1>
       <p className="relative mt-4 max-w-xl text-lg text-pretty text-muted">
         MetaMate will walk you through the real product. Ask anything as you go, and bring in a person from the team
