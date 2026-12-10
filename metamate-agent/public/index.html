@@ -16,24 +16,33 @@
 	input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 	button { background: var(--accent); border: 0; border-radius: 8px; padding: 9px 14px; cursor: pointer; font-weight: 600; }
 	button.secondary { background: transparent; border: 1px solid var(--line); font-weight: 400; }
+	button.live { background: var(--bad); }
 	button:disabled { opacity: .5; cursor: default; }
-	#start { display: flex; gap: 8px; padding: 24px 16px; }
+	#app { flex: 1; display: flex; min-height: 0; }
+	#side { width: 400px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+	#stage { flex: 1; min-width: 0; display: grid; place-items: center; padding: 12px; background: #08090c; }
+	#screen { max-width: 100%; max-height: 100%; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); }
+	#stage-empty { color: var(--muted); }
+	#start { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; }
 	#start input { flex: 1; }
 	#log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 	.msg { max-width: 90%; padding: 10px 14px; border-radius: 12px; }
 	.user { align-self: flex-end; background: var(--accent); }
 	.agent { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
-	.say { }
+	.say.filler { color: var(--muted); }
 	.say.final { font-weight: 600; }
 	.action { color: var(--muted); font: 12px/1.4 ui-monospace, Consolas, monospace; }
 	.action.failed { color: var(--bad); }
+	.guard { color: var(--warn); font: 12px/1.4 ui-monospace, Consolas, monospace; }
 	.escalation { border: 1px solid var(--warn); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
 	.escalation strong { color: var(--warn); }
 	.stats { color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); padding-top: 6px; }
 	.error { color: var(--bad); }
 	.thinking { color: var(--muted); font-style: italic; }
-	form#chat { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
-	form#chat input { flex: 1; }
+	#hearing { min-height: 22px; padding: 0 16px; color: var(--muted); font-style: italic; font-size: 13px; }
+	form#chat { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+	form#chat input { flex: 1 1 100%; order: -1; }
+	form#chat #send { margin-left: auto; }
 	.hidden { display: none !important; }
 </style>
 </head>
@@ -44,46 +53,152 @@
 	<button class="secondary hidden" id="end" type="button">End demo</button>
 </header>
 
+<div id="app">
+<aside id="side" aria-label="Conversation">
 <form id="start">
-	<label for="url" class="hidden">Product URL</label>
 	<input id="url" type="url" required value="https://demo.playwright.dev/todomvc" aria-label="Product URL">
 	<button type="submit">Start demo</button>
 </form>
 
 <main id="log" aria-live="polite"></main>
+<div id="hearing" aria-live="polite"></div>
 
 <form id="chat" class="hidden">
-	<input id="text" autocomplete="off" placeholder="Ask MetaMate something, e.g. “show me how to add a task”" aria-label="Message">
+	<button type="button" id="mic" class="secondary" aria-pressed="false" title="Talk to MetaMate">🎙 Talk</button>
+	<input id="text" autocomplete="off" placeholder="…or type, e.g. “show me how to add a task”" aria-label="Message">
 	<button type="submit" id="send">Send</button>
+	<button type="button" id="stop" class="secondary" title="Stop the agent talking and acting">Stop</button>
 </form>
+</aside>
+
+<section id="stage" aria-label="Live view of the browser MetaMate controls">
+	<img id="screen" class="hidden" alt="Live view of the product as MetaMate uses it">
+	<p id="stage-empty">Start a demo and the product will appear here.</p>
+</section>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const logBox = $('log');
 let sessionId = null;
-const totals = { prompt: 0, completion: 0, calls: 0 };
+let ws = null;
+const totals = { tokens: 0 };
 
 const scroll = () => logBox.scrollTo({ top: logBox.scrollHeight });
 const add = (node) => { logBox.append(node); scroll(); return node; };
-
 const describe = (name, args) => {
-	const a = { ...args };
-	const what = a.element || a.target || a.url || a.key || a.text || '';
-	return `${name.replace('browser_', '')} ${what ? `→ ${what}` : ''}${a.text && what !== a.text ? ` “${a.text}”` : ''}`;
+	const what = args.element || args.target || args.url || args.key || '';
+	return `${name.replace('browser_', '')}${what ? ` → ${what}` : ''}${args.text ? ` “${args.text}”` : ''}`;
 };
+
+// ── One chat bubble per agent turn ──
+let turn = null;
+function startTurn(userText) {
+	if (turn) endTurn();
+	add(el('div', 'msg user', userText));
+	const bubble = add(el('div', 'msg agent'));
+	const thinking = bubble.appendChild(el('div', 'thinking', 'thinking…'));
+	turn = { bubble, thinking, put: (n) => { bubble.insertBefore(n, thinking); scroll(); } };
+}
+function endTurn() {
+	if (!turn) return;
+	turn.thinking.remove();
+	turn = null;
+	$('send').disabled = false;
+}
+
+function handle(ev) {
+	if (ev.type === 'frame') {
+		$('screen').src = `data:image/jpeg;base64,${ev.data}`;
+		$('screen').classList.remove('hidden'); $('stage-empty').classList.add('hidden');
+		return;
+	}
+	if (ev.type === 'transcript') { $('hearing').textContent = `🎙 ${ev.text}`; return; }
+	if (ev.type === 'user') { $('hearing').textContent = ''; startTurn(ev.text); return; }
+	if (ev.type === 'stop_audio') { stopPlayback(); return; }
+	if (!turn) return;
+	if (ev.type === 'say') turn.put(el('div', `say${ev.filler ? ' filler' : ''}`, ev.text));
+	else if (ev.type === 'action') turn.put(el('div', `action${ev.ok ? '' : ' failed'}`, `${ev.ok ? '✓' : '✗'} ${describe(ev.name, ev.args)}`));
+	else if (ev.type === 'escalate') {
+		const card = el('div', 'escalation');
+		card.append(el('strong', null, `Bringing in ${ev.department.replace('_', ' ')}`), el('div', null, ev.reason), el('div', 'action', `Briefing: ${ev.briefing}`));
+		turn.put(card);
+	} else if (ev.type === 'done') {
+		const r = ev.response;
+		if (r.message && r.message !== r.narration.at(-1)) turn.put(el('div', 'say final', r.message));
+		for (const g of r.guards) turn.put(el('div', 'guard', `🛡 guard: ${g.replace('_', ' ')}`));
+		if (r.stopped) turn.put(el('div', 'guard', `stopped: ${r.stopped}`));
+		totals.tokens += ev.usage.prompt + ev.usage.completion;
+		turn.put(el('div', 'stats', `${(ev.ms / 1000).toFixed(1)}s · ${ev.usage.calls} LLM calls · ${ev.usage.prompt} in / ${ev.usage.completion} out tokens · session ${totals.tokens} tokens`));
+		endTurn();
+	} else if (ev.type === 'error') { turn.put(el('div', 'error', ev.error)); endTurn(); }
+}
+
+// ── Agent speech: 24 kHz PCM chunks scheduled back to back ──
+let outCtx = null;
+let playAt = 0;
+const playing = new Set();
+function playPcm(buf) {
+	const pcm = new Int16Array(buf);
+	if (!pcm.length) return;
+	const audio = outCtx.createBuffer(1, pcm.length, 24000);
+	const ch = audio.getChannelData(0);
+	for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 0x8000;
+	const src = outCtx.createBufferSource();
+	src.buffer = audio;
+	src.connect(outCtx.destination);
+	playAt = Math.max(playAt, outCtx.currentTime + 0.03);
+	src.start(playAt);
+	playAt += audio.duration;
+	playing.add(src);
+	src.onended = () => playing.delete(src);
+}
+function stopPlayback() {
+	for (const s of playing) { try { s.stop(); } catch {} }
+	playing.clear();
+	playAt = 0;
+}
+
+// ── Mic: 16 kHz PCM frames to the server ──
+let micCtx = null, micStream = null;
+async function startMic() {
+	micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+	micCtx = new AudioContext({ sampleRate: 16000 });
+	await micCtx.audioWorklet.addModule('/pcm-worklet.js');
+	const node = new AudioWorkletNode(micCtx, 'pcm-capture');
+	node.port.onmessage = (e) => ws?.readyState === WebSocket.OPEN && ws.send(e.data);
+	micCtx.createMediaStreamSource(micStream).connect(node);
+	$('mic').classList.add('live'); $('mic').textContent = '🎙 Listening… (click to mute)'; $('mic').setAttribute('aria-pressed', 'true');
+}
+function stopMic() {
+	micStream?.getTracks().forEach((t) => t.stop());
+	micCtx?.close();
+	micCtx = micStream = null;
+	$('mic').classList.remove('live'); $('mic').textContent = '🎙 Talk'; $('mic').setAttribute('aria-pressed', 'false');
+	$('hearing').textContent = '';
+}
+
+function connectVoice() {
+	ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sessions/${sessionId}/voice`);
+	ws.binaryType = 'arraybuffer';
+	ws.onmessage = (e) => (typeof e.data === 'string' ? handle(JSON.parse(e.data)) : playPcm(e.data));
+	ws.onclose = () => { ws = null; stopMic(); };
+}
 
 $('start').addEventListener('submit', async (e) => {
 	e.preventDefault();
 	const btn = e.submitter; btn.disabled = true; btn.textContent = 'Opening browser…';
+	outCtx = new AudioContext({ sampleRate: 24000 }); // created inside the click so audio may autoplay
 	try {
 		const r = await fetch('/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: $('url').value }) });
 		const body = await r.json();
 		if (!r.ok) throw new Error(body.error || r.statusText);
 		sessionId = body.sessionId;
+		connectVoice();
 		$('start').classList.add('hidden'); $('chat').classList.remove('hidden'); $('end').classList.remove('hidden');
 		$('meta').textContent = `session ${sessionId.slice(0, 8)} · ${body.model}`;
-		add(el('div', 'msg agent', `Browser is open on ${$('url').value}. Ask me anything about it.`));
+		add(el('div', 'msg agent', `Browser is open on ${$('url').value}. Click Talk or type a question.`));
 		$('text').focus();
 	} catch (err) {
 		add(el('div', 'error', `Could not start: ${err.message}`));
@@ -92,20 +207,28 @@ $('start').addEventListener('submit', async (e) => {
 });
 
 $('end').addEventListener('click', async () => {
+	ws?.close(); stopMic();
 	if (sessionId) await fetch(`/sessions/${sessionId}`, { method: 'DELETE' });
 	location.reload();
 });
+
+$('mic').addEventListener('click', async () => {
+	if (micStream) return stopMic();
+	try { await startMic(); } catch (err) { add(el('div', 'error', `Microphone unavailable: ${err.message}`)); }
+});
+
+$('stop').addEventListener('click', () => { stopPlayback(); ws?.send(JSON.stringify({ type: 'interrupt' })); });
 
 $('chat').addEventListener('submit', async (e) => {
 	e.preventDefault();
 	const text = $('text').value.trim();
 	if (!text || !sessionId) return;
-	$('text').value = ''; $('send').disabled = true;
-	add(el('div', 'msg user', text));
-	const bubble = add(el('div', 'msg agent'));
-	const thinking = bubble.appendChild(el('div', 'thinking', 'thinking…'));
-	const put = (node) => { bubble.insertBefore(node, thinking); scroll(); };
+	$('text').value = '';
+	stopPlayback();
+	startTurn(text);
+	if (ws?.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'text', text })); return; }
 
+	// No voice connection: plain text over the HTTP stream.
 	try {
 		const r = await fetch(`/sessions/${sessionId}/messages?stream=1`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
 		if (!r.ok) throw new Error((await r.json()).error || r.statusText);
@@ -116,25 +239,10 @@ $('chat').addEventListener('submit', async (e) => {
 			if (done) break;
 			buf += value;
 			let nl;
-			while ((nl = buf.indexOf('\n')) >= 0) {
-				const ev = JSON.parse(buf.slice(0, nl)); buf = buf.slice(nl + 1);
-				if (ev.type === 'say') put(el('div', 'say', ev.text));
-				else if (ev.type === 'action') put(el('div', `action${ev.ok ? '' : ' failed'}`, `${ev.ok ? '✓' : '✗'} ${describe(ev.name, ev.args)}`));
-				else if (ev.type === 'escalate') {
-					const card = el('div', 'escalation');
-					card.append(el('strong', null, `Bringing in ${ev.department.replace('_', ' ')}`), el('div', null, ev.reason), el('div', 'action', `Briefing: ${ev.briefing}`));
-					put(card);
-				} else if (ev.type === 'done') {
-					if (ev.response.message) put(el('div', 'say final', ev.response.message));
-					totals.prompt += ev.usage.prompt; totals.completion += ev.usage.completion; totals.calls += ev.usage.calls;
-					put(el('div', 'stats', `${(ev.ms / 1000).toFixed(1)}s · ${ev.usage.calls} LLM calls · ${ev.usage.prompt} in / ${ev.usage.completion} out tokens (${ev.usage.cached} cached) · session total ${totals.prompt + totals.completion} tokens`));
-				} else if (ev.type === 'error') put(el('div', 'error', ev.error));
-			}
+			while ((nl = buf.indexOf('\n')) >= 0) { handle(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); }
 		}
 	} catch (err) {
-		put(el('div', 'error', err.message));
-	} finally {
-		thinking.remove(); $('send').disabled = false; $('text').focus();
+		handle({ type: 'error', error: err.message });
 	}
 });
 </script>

@@ -27,7 +27,7 @@ for (const line of readFileSync(join(DIR, file), 'utf8').trim().split('\n')) {
 				+ (e.toolCalls.length ? ` calls=${e.toolCalls.map((c: any) => `${c.name}(${short(c.args, 80)})`).join(', ')}` : '')
 				+ (e.content ? ` text=${short(e.content)}` : ''));
 			break;
-		case 'ask.done': console.log(`${time} DONE ${e.ms}ms llmCalls=${e.llmCalls} intent=${e.response.intent} human=${e.response.requiresHuman} -> ${short(e.response.message)}`); break;
+		case 'ask.done': console.log(`${time} DONE ${e.ms}ms llmCalls=${e.response.usage?.calls} intent=${e.response.intent} human=${e.response.requiresHuman} -> ${short(e.response.message)}`); break;
 		case 'tool.browser': console.log(`${time}     -> ${e.name} ok ${e.ms}ms`); break;
 		case 'tool.say': case 'tool.escalate': case 'session.navigated': case 'session.close': case 'llm.request': case 'http': break;
 		default: console.log(`${time} !! ${e.event} ${short({ ...e, t: undefined, session: undefined, event: undefined }, 300)}`);

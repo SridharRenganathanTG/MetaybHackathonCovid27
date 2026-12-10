@@ -1,0 +1,85 @@
+// Code-level guard rails. The prompt asks the model to behave; these make sure it can't misbehave anyway.
+import { randomBytes } from 'node:crypto';
+import OpenAI from 'openai';
+
+// ── Navigation allowlist ──
+
+/** Origins the agent may visit: the demo URL's plus any page in the crawler's product map. */
+export function allowedOrigins(url: string, productMap?: unknown): Set<string> {
+	const origins = new Set([new URL(url).origin]);
+	const pages = (productMap as { pages?: { url?: string }[] } | undefined)?.pages ?? [];
+	for (const p of pages) {
+		try {
+			if (p.url) origins.add(new URL(p.url, url).origin); // relative page URLs resolve against the demo URL
+		} catch { /* malformed map entry: ignore */ }
+	}
+	return origins;
+}
+
+/** True when `url` is not an http(s) page on an allowed origin. */
+export function isOffsite(url: string, allowed: Set<string>): boolean {
+	try {
+		const u = new URL(url);
+		return !/^https?:$/.test(u.protocol) || !allowed.has(u.origin);
+	} catch {
+		return true;
+	}
+}
+
+/** The page URL Playwright MCP reports in a tool result ("- Page URL: ..."). */
+export const pageUrlIn = (mcpText: string) => /^- Page URL: (\S+)/m.exec(mcpText)?.[1];
+
+// ── Irreversible actions ──
+
+// Matched on the element's label only, never on typed text, so typing "Buy milk" is fine but a "Buy now" button is not.
+// Effects outside the demo (money, account, ending the session): never done.
+const BLOCKED = /\b(pay|payment|purchase|checkout|check out|place order|buy now|(?:un)?subscribe|cancel (?:my |your |the )?(?:plan|subscription|account|order|membership)|log ?out|sign ?out|deactivate|transfer|send money|(?:change|reset) password|(?:close|delete) (?:my |your |the )?account)\b/i;
+// Changes demo data: a real feature worth showing ("Clear completed"), but only once the prospect says yes.
+const CONFIRM = /\b(delete|remove|destroy|clear|erase|discard|archive)\b/i;
+
+/** True when the prospect's message is a plain go-ahead ("Yes, go ahead"), not a refusal ("yes, but don't"). */
+export const isYes = (text: string) =>
+	/^\W*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|do it|please do|confirm(?:ed)?|absolutely|go for it|of course)\b/i.test(text) &&
+	!/\b(?:no|not|don'?t|never|cancel|stop|wait)\b/i.test(text);
+
+/** The snapshot line for an element ref, e.g. `- button "Delete" [ref=e23]`. */
+export const snapshotLine = (snapshot: string, ref: string) =>
+	snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))?.trim();
+
+/** Models often echo the snapshot syntax ("[ref=e8]", "ref=e8", "Add [ref=e8]"); reduce it to the bare ref. */
+export const refOf = (target: string) => /\bref=(e\d+)\b/.exec(target)?.[1] ?? target.trim();
+
+/** If acting on this element is irreversible, the label that matched and whether it is never allowed or needs a yes. */
+export function riskyTarget(args: Record<string, unknown>, snapshot: string): { label: string; kind: 'blocked' | 'confirm' } | undefined {
+	const label = [args.element, typeof args.target === 'string' ? snapshotLine(snapshot, args.target) : '']
+		.filter((s) => typeof s === 'string' && s).join(' | ');
+	return BLOCKED.test(label) ? { label, kind: 'blocked' } : CONFIRM.test(label) ? { label, kind: 'confirm' } : undefined;
+}
+
+// ── Prompt-leak canary ──
+
+/** A random marker placed in the system prompt; if it ever appears in output, the prompt leaked. */
+export const newCanary = () => `MM-${randomBytes(5).toString('hex')}`;
+
+// ── Input safety rail ──
+
+const RAIL_MODEL = process.env.LLM_SAFETY_MODEL ?? 'nvidia/nemotron-3.5-content-safety';
+const RAIL_TIMEOUT_MS = 2000;
+// Created on first use, so the pure guards above can be imported (and tested) without an API key.
+let rail: OpenAI | undefined;
+
+/**
+ * Classifies the user's message as safe/unsafe (jailbreaks, abuse). Advisory only: it also flags real
+ * business asks (discounts, deletes), so callers must not block on it. 'unknown' on error or timeout.
+ */
+export async function checkInput(text: string, signal?: AbortSignal): Promise<{ verdict: 'safe' | 'unsafe' | 'unknown'; raw?: string; error?: string }> {
+	try {
+		rail ??= new OpenAI({ baseURL: process.env.LLM_BASE_URL, apiKey: process.env.LLM_API_KEY, timeout: RAIL_TIMEOUT_MS, maxRetries: 0 });
+		const r = await rail.chat.completions.create({ model: RAIL_MODEL, messages: [{ role: 'user', content: text }], max_tokens: 30 }, { signal });
+		const raw = r.choices[0]?.message.content ?? '';
+		const verdict = /user safety:\s*unsafe/i.test(raw) ? 'unsafe' : /user safety:\s*safe/i.test(raw) ? 'safe' : 'unknown';
+		return { verdict, raw };
+	} catch (e) {
+		return { verdict: 'unknown', error: (e as Error).message };
+	}
+}

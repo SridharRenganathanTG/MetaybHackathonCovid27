@@ -1,8 +1,11 @@
-// Browser layer: a headed Playwright MCP server per session, spoken to over stdio.
+// Browser layer: a Playwright MCP server per session, spoken to over stdio. Headless by default; the console
+// shows the page through the DevTools screencast (see screencast.ts).
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type OpenAI from 'openai';
 import { createRequire } from 'node:module';
+import { writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -20,13 +23,26 @@ const ALLOWED = new Set([
 
 export type Browser = Awaited<ReturnType<typeof openBrowser>>;
 
+/** A free local TCP port (closed again right away, so there is a tiny window for something else to take it). */
+const freePort = () => new Promise<number>((resolve, reject) => {
+	const srv = createServer().listen(0, '127.0.0.1', () => {
+		const { port } = srv.address() as { port: number };
+		srv.close(() => resolve(port));
+	}).on('error', reject);
+});
+
 export async function openBrowser() {
+	// A DevTools port on the browser MCP launches, so the console can stream its screen (local only).
+	const cdpPort = await freePort();
+	const config = join(tmpdir(), `metamate-mcp-${cdpPort}.json`);
+	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args: [`--remote-debugging-port=${cdpPort}`] } } }));
+
 	const client = new Client({ name: 'metamate', version: '0.1.0' });
 	await client.connect(new StdioClientTransport({
 		command: process.execPath,
 		// --isolated: in-memory profile, so several sessions don't fight over one profile dir.
 		// --codegen none: drop the generated-code echo from results; fewer tokens for the model.
-		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', '1280,800', '--init-script', CURSOR_SCRIPT, ...(process.env.BROWSER_HEADLESS === 'true' ? ['--headless'] : [])],
+		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', '1280,800', '--init-script', CURSOR_SCRIPT, '--config', config, ...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
 		stderr: 'inherit',
 	}));
 
@@ -36,6 +52,7 @@ export async function openBrowser() {
 
 	return {
 		tools,
+		cdpPort,
 		has: (name: string) => ALLOWED.has(name),
 		async call(name: string, args: Record<string, unknown>) {
 			const res = await client.callTool({ name, arguments: args });

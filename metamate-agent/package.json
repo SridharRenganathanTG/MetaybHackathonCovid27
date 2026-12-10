@@ -8,6 +8,9 @@
     "check": "node --env-file=.env scripts/check-llm.ts",
     "smoke": "node --env-file=.env scripts/smoke.ts",
     "trace": "node scripts/trace.ts",
+    "redteam": "node --env-file=.env scripts/redteam.ts",
+    "voice-smoke": "node --env-file=.env scripts/voice-smoke.ts",
+    "test": "node --test src/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -15,11 +18,13 @@
     "@playwright/mcp": "^0.0.86",
     "express": "^5.3.0",
     "openai": "^7.72.0",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2"
   }
 }
