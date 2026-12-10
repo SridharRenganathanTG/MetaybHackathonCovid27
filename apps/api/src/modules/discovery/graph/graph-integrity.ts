@@ -1,4 +1,4 @@
-import { POLICY_BLOCK_REASONS, type IntegrityReport, type ProductGraph } from "./product-graph.types.js";
+import { disqualifyingBlock, type IntegrityReport, type ProductGraph } from "./product-graph.types.js";
 
 /**
  * Deterministic integrity checks of a built product graph. Any error means a
@@ -92,7 +92,8 @@ export function validateProductGraph(graph: Pick<ProductGraph, "scope" | "sessio
       if (!capability.navigation.resolved) conflict("demo-ready without a resolved path");
       if (capability.verificationScope === "NOT_EXECUTED") conflict("demo-ready without executed UI");
       if (capability.lexicalSupport === 0) conflict("demo-ready with an unsupported name");
-      if (capability.targetElements.some((e) => e.interaction === "blocked" && POLICY_BLOCK_REASONS.has(e.policyReason ?? ""))) conflict("demo-ready although an element was blocked");
+      // Demo-ready capabilities are read-only (checked above), so only disqualifying blocks conflict.
+      if (capability.targetElements.some((e) => disqualifyingBlock(e, true))) conflict("demo-ready although an element was blocked");
     }
   }
 

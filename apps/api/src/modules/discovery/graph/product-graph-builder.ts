@@ -11,6 +11,7 @@ import { validateProductGraph } from "./graph-integrity.js";
 import {
   DEMO_READINESS,
   POLICY_BLOCK_REASONS,
+  disqualifyingBlock,
   VERIFICATION_SCOPES,
   type CapabilityProfile,
   type CapabilityTargetElement,
@@ -726,9 +727,10 @@ class Builder {
       profile.demoCandidate = readiness === "READY_FOR_READ_ONLY_DEMO";
     };
 
-    const blocked = profile.targetElements.filter((e) => e.interaction === "blocked" && POLICY_BLOCK_REASONS.has(e.policyReason ?? ""));
-    for (const element of blocked) restrictions.push(`The exploration safety policy blocked "${element.label}" (${element.policyReason ?? "policy"}).`);
     const mutating = !NON_MUTATING_ACTIONS.has(profile.action);
+    const policyBlocked = profile.targetElements.filter((e) => e.interaction === "blocked" && POLICY_BLOCK_REASONS.has(e.policyReason ?? ""));
+    for (const element of policyBlocked) restrictions.push(`The exploration safety policy blocked "${element.label}" (${element.policyReason ?? "policy"}).`);
+    const blocked = policyBlocked.filter((e) => disqualifyingBlock(e, !mutating));
     const riskyLabels = mutating ? profile.targetElements.filter((e) => mentionsRiskyAction(e.label)) : [];
     const authOnly = stateIds.length > 0 && stateIds.every((id) => this.statesById.get(id)?.authenticationWall);
     if (authOnly) restrictions.push("Every application state of this capability is behind an authentication wall.");

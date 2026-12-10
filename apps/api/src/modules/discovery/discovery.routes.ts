@@ -2,7 +2,8 @@ import { Router } from "express";
 import { z, type ZodError } from "zod";
 import { clientIdentity, createApiKeyGuard, createExplorationGate, createRateLimitGate } from "./discovery.access.js";
 import type { AccessConfig } from "./discovery.config.js";
-import { DiscoveryError } from "./discovery.errors.js";
+import { DiscoveryError, isDiscoveryError, toErrorResponseBody } from "./discovery.errors.js";
+import type { PrepareService } from "./prepare/prepare.service.js";
 import { discoveryRequestSchema } from "./discovery.schemas.js";
 import type { DiscoveryService } from "./discovery.service.js";
 import { explorationRequestSchema } from "./exploration/exploration.schemas.js";
@@ -78,6 +79,11 @@ const workflowIdSchema = z.uuid({ error: "workflowId must be a workflow id" });
 
 const projectionQuerySchema = z.object({ level: single(z.enum(["business", "technical"])) }).strict();
 
+/** Preparation takes the same URL and budget options as exploration, plus an optional display name. */
+export const prepareRequestSchema = explorationRequestSchema.extend({
+  displayName: graphRequestSchema.shape.displayName
+});
+
 /**
  * POST /api/v1/discovery          { "url": "https://..." }                (Phase 1, single page)
  * POST /api/v1/discovery/explore  { "url": "https://...", "options": {} } (Phase 2, multi-page)
@@ -86,6 +92,8 @@ const projectionQuerySchema = z.object({ level: single(z.enum(["business", "tech
  * GET  /api/v1/discovery/graph/:graphId[/capabilities[/:capabilityId]] | /projection?level=business|technical
  * POST /api/v1/discovery/graph/:graphId/workflows  { "requirement": "..." } (Phase 5, demonstration plan)
  * GET  /api/v1/discovery/graph/:graphId/workflows/:workflowId
+ * POST /api/v1/discovery/prepare  { "url", "options"?, "displayName"? }  (Phase 6: explore + analyze + graph in one call;
+ *      ?stream=1 answers with newline-delimited JSON progress events, then {type:"done",data} or {type:"error",error})
  * 200 -> { success: true, data }
  * 4xx/5xx -> { success: false, error: { code, message, details? }, sessionId?, durationMs? }
  */
@@ -95,10 +103,45 @@ export function createDiscoveryRouter(
   access: AccessConfig,
   analysis?: { service: AnalysisService; requestsPerMinute: number },
   graph?: { service: GraphService; createPerMinute: number; readPerMinute: number },
-  workflows?: { service: WorkflowService; createPerMinute: number }
+  workflows?: { service: WorkflowService; createPerMinute: number },
+  prepare?: { service: PrepareService }
 ): Router {
   const router = Router();
   router.use(createApiKeyGuard(access));
+
+  if (prepare) {
+    // Same gate as /explore (rate limit, disabled in production without API keys); each stage then applies
+    // its own budgets, AI limits and owner checks.
+    router.post("/prepare", createExplorationGate(access), async (req, res) => {
+      const parsed = prepareRequestSchema.safeParse(req.body);
+      if (!parsed.success) throw invalidRequest(parsed.error);
+      const controller = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) controller.abort();
+      });
+      const owner = clientIdentity(req);
+      const options = { exploration: parsed.data.options, displayName: parsed.data.displayName };
+
+      if (req.query.stream === undefined) {
+        const data = await prepare.service.prepare(parsed.data.url, owner, options, controller.signal);
+        res.status(200).json({ success: true, data });
+        return;
+      }
+
+      res.status(200).type("application/x-ndjson");
+      const send = (event: object) => res.write(`${JSON.stringify(event)}\n`);
+      try {
+        const data = await prepare.service.prepare(parsed.data.url, owner, options, controller.signal, send);
+        send({ type: "done", data });
+      } catch (error) {
+        // Headers are already sent, so the error travels in the stream with the usual envelope.
+        const known = isDiscoveryError(error) ? error : new DiscoveryError("INTERNAL_ERROR", { cause: error });
+        if (!isDiscoveryError(error)) console.error(`[api] prepare stream failed: ${error instanceof Error ? error.message.split("\n")[0] : "unknown"}`);
+        send({ type: "error", ...toErrorResponseBody(known) });
+      }
+      res.end();
+    });
+  }
 
   router.post("/", async (req, res) => {
     const parsed = discoveryRequestSchema.safeParse(req.body);

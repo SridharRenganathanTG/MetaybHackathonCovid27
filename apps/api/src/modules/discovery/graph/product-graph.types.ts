@@ -71,6 +71,17 @@ export type DemoReadiness = (typeof DEMO_READINESS)[number];
  */
 export const POLICY_BLOCK_REASONS: ReadonlySet<string> = new Set(["risky_label", "form_control", "unknown_action"]);
 
+/**
+ * Whether a policy-blocked element disqualifies its capability from a read-only demo. "unknown_action" means
+ * exploration declined to click an unclassified control (fail-closed), not that it is risky: for a read-only
+ * capability reached over executed navigation, such a control is only a restriction (it is never clicked, as
+ * workflows use executed edges only). Risky labels, form controls and any mutating capability still disqualify.
+ */
+export function disqualifyingBlock(element: { interaction: string; policyReason?: string | null }, readOnly: boolean): boolean {
+  if (element.interaction !== "blocked" || !POLICY_BLOCK_REASONS.has(element.policyReason ?? "")) return false;
+  return !(readOnly && element.policyReason === "unknown_action");
+}
+
 export type PcgPropertyValue = string | number | boolean | null | string[];
 
 export interface PcgNode {

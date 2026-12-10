@@ -12,6 +12,7 @@ import { SessionStore } from "./intelligence/session-store.js";
 import { InMemoryProductGraphRepository } from "./graph/graph-repository.js";
 import { GraphService } from "./graph/graph.service.js";
 import { InMemoryWorkflowRepository, WorkflowService } from "./workflow/workflow.service.js";
+import { PrepareService } from "./prepare/prepare.service.js";
 import { systemResolver, type HostResolver } from "./security/dns-guard.js";
 import { EgressProxy } from "./security/egress-proxy.js";
 
@@ -25,6 +26,7 @@ export interface DiscoveryModule {
   graphRepository: InMemoryProductGraphRepository;
   workflowService: WorkflowService;
   workflowRepository: InMemoryWorkflowRepository;
+  prepareService: PrepareService;
   aiClient: AiClient | null;
   browserManager: BrowserManager;
   egressProxy: EgressProxy;
@@ -91,6 +93,7 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     client: aiClient,
     unavailableReason
   });
+  const prepareService = new PrepareService({ exploration: explorationService, analysis: analysisService, graphs: graphService });
 
   if (process.env.NODE_ENV !== "test") {
     if (config.access.apiKeys.length === 0) {
@@ -117,7 +120,7 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     }, {
       service: workflowService,
       createPerMinute: config.workflow.createRequestsPerMinute
-    }),
+    }, { service: prepareService }),
     service,
     explorationService,
     analysisService,
@@ -126,6 +129,7 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     graphRepository,
     workflowService,
     workflowRepository,
+    prepareService,
     aiClient,
     browserManager,
     egressProxy,
