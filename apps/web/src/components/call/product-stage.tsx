@@ -60,9 +60,9 @@ export function ProductStage({
   return (
     <div className={cn("relative h-full w-full overflow-hidden", live ? "bg-aurora" : "bg-canvas")}>
       {live ? (
-        // The agent's real browser in a rounded window, as big as the screen allows; the ask bar floats over it.
+        // The agent's real browser in a rounded window: below the top controls, above the captions, so nothing covers the site.
         // It paints its own cursor and highlights what it points at.
-        <div className="absolute inset-3 flex items-center justify-center [container-type:size] sm:inset-4">
+        <div className="absolute inset-x-3 top-16 bottom-16 flex items-center justify-center [container-type:size] sm:inset-x-4">
           <div
             className="overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-panel"
             style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}

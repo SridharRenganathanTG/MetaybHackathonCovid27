@@ -45,7 +45,7 @@ export function AskBar({
   return (
     <>
       {/* Just the words, like TV captions: no box, no name. A soft white halo keeps them readable over the product. */}
-      <div className="w-full max-w-3xl px-2 text-center">
+      <div className="w-full max-w-4xl px-2 text-center">
         {typing ? (
           <form onSubmit={submit} className="mx-auto flex max-w-xl items-center gap-2 rounded-2xl border border-line bg-canvas/95 p-1.5 shadow-panel backdrop-blur">
             <input
@@ -77,7 +77,7 @@ export function AskBar({
       </div>
 
       {/* Mic and keyboard sit apart, in the bottom-right corner */}
-      <div className="absolute right-6 bottom-0 flex items-center gap-2 rounded-full border border-line bg-canvas/90 p-1.5 shadow-panel backdrop-blur-xl">
+      <div className="absolute top-1/2 right-0 flex -translate-y-1/2 items-center gap-2 rounded-full border border-line bg-canvas/90 p-1.5 shadow-panel backdrop-blur-xl">
         <button
           type="button"
           onClick={() => setTyping((t) => !t)}
@@ -108,18 +108,18 @@ export function AskBar({
   );
 }
 
-// About how fast the voice reads: each two-line page stays up for its words at this pace.
+// About how fast the voice reads: each line stays up for its words at this pace.
 const WORDS_PER_SEC = 2.6;
-const MIN_PAGE_MS = 1800;
+const MIN_PAGE_MS = 1500;
 
-/** Captions like a TV: two lines at a time; when the voice gets past them, the next two lines replace them.
- *  While the prospect is talking (follow), the latest two lines are shown instead. */
+/** Captions like a TV: one line at a time; when the voice gets past it, the next line replaces it.
+ *  While the prospect is talking (follow), the latest line is shown instead. */
 function PagedCaption({ text, follow, className }: { text: string; follow: boolean; className?: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [pages, setPages] = useState<string[]>([text]);
   const [index, setIndex] = useState(0);
 
-  // Break the text into pages of two lines that fit the caption's real width and font.
+  // Break the text into one-line pages that fit the caption's real width and font.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -139,7 +139,7 @@ function PagedCaption({ text, follow, className }: { text: string; follow: boole
       }
       if (line) lines.push(line);
       const out: string[] = [];
-      for (let i = 0; i < lines.length; i += 2) out.push(lines.slice(i, i + 2).join(" "));
+      for (const l of lines) out.push(l);
       setPages(out.length ? out : [""]);
     };
     measure();
@@ -161,7 +161,7 @@ function PagedCaption({ text, follow, className }: { text: string; follow: boole
   return (
     <p
       ref={ref}
-      className={cn("line-clamp-2 text-base leading-relaxed font-light", className)}
+      className={cn("truncate text-base leading-relaxed font-light", className)}
       style={{ textShadow: "0 0 3px #fff, 0 0 8px #fff, 0 0 16px rgb(255 255 255 / 0.9)" }}
     >
       <span key={index} className="animate-[mm-caption_0.3s_ease-out]">

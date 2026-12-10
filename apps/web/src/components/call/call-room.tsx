@@ -445,14 +445,14 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         </div>
       )}
 
-      {/* Floating ask bar */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex flex-col items-center gap-2 px-6">
+      {/* Bottom strip, below the product: captions in the middle, mic and keyboard on the right */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex h-16 flex-col items-center justify-center px-6">
         {(errorText ?? (live ? null : speech.micError)) && (
-          <p className="pointer-events-auto rounded-full border border-warning/30 bg-canvas/95 px-3 py-1 text-xs text-warning shadow-panel backdrop-blur">
+          <p className="pointer-events-auto absolute bottom-full mb-2 rounded-full border border-warning/30 bg-canvas/95 px-3 py-1 text-xs text-warning shadow-panel backdrop-blur">
             {errorText ?? speech.micError}
           </p>
         )}
-        <div className="pointer-events-auto flex w-full justify-center">
+        <div className="pointer-events-auto relative flex w-full justify-center">
           <AskBar
             speakerName={barName}
             speakerTone={barSpeaker}
