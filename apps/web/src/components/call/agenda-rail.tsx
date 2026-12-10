@@ -17,7 +17,7 @@ export function AgendaRail({
   disabled?: boolean;
 }) {
   return (
-    <nav className="flex items-center gap-1 rounded-full border border-white/10 bg-surface/80 p-1 shadow-panel backdrop-blur-xl">
+    <nav className="flex items-center gap-1 rounded-full border border-line bg-canvas/85 p-1 shadow-panel backdrop-blur-xl">
       {chapters.map((c, i) => {
         const isCurrent = c.id === current;
         const done = visited.includes(c.id);

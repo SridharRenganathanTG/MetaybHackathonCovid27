@@ -10,8 +10,8 @@ export function TeammateCard({ handoff, compact }: { handoff: Handoff; compact: 
 
   if (handoff.status === "joined" && compact) {
     return (
-      <div className="animate-[mm-slide-in_0.4s_ease-out] flex items-center gap-2 rounded-full border border-human/40 bg-surface/85 py-1 pr-3 pl-1 text-sm shadow-panel backdrop-blur-xl">
-        <span className="flex size-7 items-center justify-center rounded-full bg-[#3a2420] text-xs font-semibold text-human">
+      <div className="animate-[mm-slide-in_0.4s_ease-out] flex items-center gap-2 rounded-full border border-human/30 bg-canvas/90 py-1 pr-3 pl-1 text-sm shadow-panel backdrop-blur-xl">
+        <span className="flex size-7 items-center justify-center rounded-full bg-human-soft text-xs font-semibold text-human">
           {(handoff.name ?? "?").slice(0, 2).toUpperCase()}
         </span>
         <span className="font-medium">{handoff.name}</span>
@@ -24,10 +24,10 @@ export function TeammateCard({ handoff, compact }: { handoff: Handoff; compact: 
   const joined = handoff.status === "joined";
 
   return (
-    <div className="w-80 animate-[mm-slide-in_0.45s_ease-out] rounded-2xl border border-human/40 bg-surface/90 p-4 shadow-panel backdrop-blur-xl">
+    <div className="w-80 animate-[mm-slide-in_0.45s_ease-out] rounded-2xl border border-human/30 bg-canvas/95 p-4 shadow-panel backdrop-blur-xl">
       <div className="flex items-center gap-3">
         {joined ? (
-          <span className="flex size-10 items-center justify-center rounded-full bg-[#3a2420] text-sm font-semibold text-human">
+          <span className="flex size-10 items-center justify-center rounded-full bg-human-soft text-sm font-semibold text-human">
             {(handoff.name ?? "?").slice(0, 2).toUpperCase()}
           </span>
         ) : (

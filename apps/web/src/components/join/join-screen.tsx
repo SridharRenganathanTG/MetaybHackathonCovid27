@@ -53,7 +53,7 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
         <div className="flex flex-1 flex-col items-center justify-center text-center">
           <div className="relative">
             <span className="absolute -inset-3 animate-ping rounded-full bg-human/20" />
-            <div className="relative flex size-24 items-center justify-center rounded-full bg-human/25 text-2xl font-semibold text-human">
+            <div className="relative flex size-24 items-center justify-center rounded-full bg-human-soft text-2xl font-semibold text-human">
               {brief.member.name.slice(0, 2).toUpperCase()}
             </div>
           </div>
@@ -105,7 +105,7 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
         </p>
       </div>
 
-      <Card className="mt-6 border-human/40 bg-human-soft p-5">
+      <Card className="mt-6 border-human/30 bg-human-soft! p-5">
         <div className="text-xs font-medium tracking-wide text-human uppercase">Their question</div>
         <p className="mt-2 text-lg leading-7 font-medium text-fg">&ldquo;{brief.question}&rdquo;</p>
       </Card>

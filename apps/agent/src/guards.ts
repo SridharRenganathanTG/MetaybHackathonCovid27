@@ -16,11 +16,19 @@ export function allowedOrigins(url: string, productMap?: unknown): Set<string> {
 	return origins;
 }
 
-/** True when `url` is not an http(s) page on an allowed origin. */
-export function isOffsite(url: string, allowed: Set<string>): boolean {
+/**
+ * Any website for now: the prospect can paste any product URL, so the origin allowlist is OFF by default.
+ * Set AGENT_ALLOW_ANY_SITE=0 to keep the agent on the demo URL's origin (and the product map's) again.
+ * Non-web schemes (file:, javascript:, chrome:…) stay blocked either way.
+ */
+export const ANY_SITE = process.env.AGENT_ALLOW_ANY_SITE !== '0';
+
+/** True when `url` is not an http(s) page on an allowed origin (any origin while ANY_SITE is on). */
+export function isOffsite(url: string, allowed: Set<string>, anySite: boolean = ANY_SITE): boolean {
 	try {
 		const u = new URL(url);
-		return !/^https?:$/.test(u.protocol) || !allowed.has(u.origin);
+		if (!/^https?:$/.test(u.protocol)) return true;
+		return anySite ? false : !allowed.has(u.origin);
 	} catch {
 		return true;
 	}

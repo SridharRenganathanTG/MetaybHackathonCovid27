@@ -1,46 +1,47 @@
 @import "tailwindcss";
 
 /*
- * MetaMate design tokens
- * Dark navy surfaces + the logo gradient (cyan → blue → purple).
- * Cool gradient = MetaMate (the AI). Warm coral = a human teammate. Keep that rule everywhere.
+ * MetaMate design tokens: light theme
+ * White base, the logo's navy for text, and the logo gradient (cyan → blue → purple) for accents.
+ * Cool gradient = MetaMate (the AI). Warm orange = a human teammate. Keep that rule everywhere.
  */
 @theme {
-  /* Surfaces: deep navy-black, taken from the logo's navy */
-  --color-canvas: #070812;
-  --color-surface: #0d0f1c;
-  --color-surface-2: #141729;
-  --color-surface-3: #1c2037;
+  /* Surfaces: white at the back, faint lavender-grey as things come forward */
+  --color-canvas: #ffffff;
+  --color-surface: #f7f8fd;
+  --color-surface-2: #eef0f9;
+  --color-surface-3: #e2e6f4;
 
   /* Borders */
-  --color-line: #232842;
-  --color-line-strong: #343b5c;
+  --color-line: #e3e6f2;
+  --color-line-strong: #cdd3e7;
 
-  /* Text: all three pass WCAG AA on canvas and surface */
-  --color-fg: #eef0f7;
-  --color-muted: #a3aac4;
-  --color-subtle: #757d9c;
+  /* Text: the logo's navy. All three pass WCAG AA on white */
+  --color-fg: #14143c;
+  --color-muted: #4a5074;
+  --color-subtle: #676d8c;
 
   /* Brand (MetaMate, the AI): the logo's cyan → blue → purple */
   --color-brand: #5a6cf2;
-  --color-brand-hover: #7383ff;
-  --color-brand-light: #a3b1ff;
-  --color-brand-soft: rgb(90 108 242 / 0.14);
+  --color-brand-hover: #4a5ae6;
+  /* Brand-coloured text on white or tinted backgrounds (readable) */
+  --color-brand-light: #4651d4;
+  --color-brand-soft: rgb(90 108 242 / 0.1);
   --color-cyan: #1ec4f2;
   --color-purple: #a63ee0;
 
-  /* A human teammate: warm, so people never get mixed up with the AI */
-  --color-human: #ff8f6b;
-  --color-human-soft: rgb(255 143 107 / 0.14);
+  /* A human teammate: warm orange, so people never get mixed up with the AI */
+  --color-human: #d9531e;
+  --color-human-soft: rgb(234 88 12 / 0.09);
 
-  /* Status */
-  --color-success: #34d399;
-  --color-warning: #fbbf24;
-  --color-danger: #f87171;
+  /* Status, dark enough to read on white */
+  --color-success: #059669;
+  --color-warning: #b45309;
+  --color-danger: #dc2626;
 
   --radius-card: 14px;
-  --shadow-glow: 0 8px 28px -8px rgb(110 90 240 / 0.6);
-  --shadow-panel: 0 24px 64px -24px rgb(0 0 0 / 0.75);
+  --shadow-glow: 0 10px 28px -10px rgb(90 108 242 / 0.55);
+  --shadow-panel: 0 20px 50px -20px rgb(20 20 60 / 0.22), 0 2px 6px rgb(20 20 60 / 0.05);
 }
 
 @theme inline {
@@ -50,7 +51,7 @@
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: light;
   }
 
   body {
@@ -71,25 +72,35 @@
 
 /* Gradient text for one or two words of a headline, never whole paragraphs */
 @utility text-gradient {
-  background-image: linear-gradient(90deg, #4fd3f6 0%, #7d8bff 50%, #c06cf0 100%);
+  background-image: linear-gradient(90deg, #0ba6dc 0%, #5a6cf2 50%, #a63ee0 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-/* Soft light at the top of hero sections */
+/* Soft logo-colour glows at the top of hero sections */
 @utility bg-hero-glow {
   background-image:
-    radial-gradient(60% 50% at 50% 0%, rgb(90 108 242 / 0.2) 0%, transparent 70%),
-    radial-gradient(40% 35% at 12% 6%, rgb(30 196 242 / 0.1) 0%, transparent 70%),
-    radial-gradient(40% 35% at 88% 8%, rgb(166 62 224 / 0.12) 0%, transparent 70%);
+    radial-gradient(55% 45% at 50% 0%, rgb(90 108 242 / 0.16) 0%, transparent 70%),
+    radial-gradient(38% 38% at 8% 4%, rgb(30 196 242 / 0.2) 0%, transparent 70%),
+    radial-gradient(38% 38% at 94% 6%, rgb(166 62 224 / 0.16) 0%, transparent 70%);
+}
+
+/* Full-page background: white with the logo's three colours glowing from the corners */
+@utility bg-aurora {
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(45% 50% at 0% 0%, rgb(30 196 242 / 0.18) 0%, transparent 70%),
+    radial-gradient(45% 50% at 100% 0%, rgb(166 62 224 / 0.15) 0%, transparent 70%),
+    radial-gradient(60% 45% at 50% 100%, rgb(90 108 242 / 0.12) 0%, transparent 70%),
+    linear-gradient(180deg, #ffffff 0%, #f6f7fe 100%);
 }
 
 /* Faint grid behind hero sections */
 @utility bg-grid {
   background-image:
-    linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+    linear-gradient(to right, rgb(20 20 60 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(20 20 60 / 0.045) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 

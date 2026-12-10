@@ -31,8 +31,10 @@ export type DemoEvent =
   | { type: "agent.audio"; playing: boolean }
   | { type: "agent.error"; message: string }
   | { type: "topic.shown"; topic: string }
-  /** A new picture of the agent's browser, base64 JPEG (live agent only). */
+  /** A new picture of the agent's browser, base64 JPEG (live agent only, fallback when LiveKit is off). */
   | { type: "screen.frame"; data: string }
+  /** The agent's browser as LiveKit video (its screen share). null when it stops. */
+  | { type: "screen.video"; stream: MediaStream | null }
   /** What the prospect is saying right now, before they finish (live agent only). */
   | { type: "prospect.hearing"; text: string }
   /** The prospect finished speaking (live agent only). */

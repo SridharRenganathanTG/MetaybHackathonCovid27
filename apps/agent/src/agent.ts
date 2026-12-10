@@ -13,7 +13,9 @@ const llm = new OpenAI({ baseURL: process.env.LLM_BASE_URL, apiKey: process.env.
 const MODEL = process.env.LLM_MODEL!;
 const FALLBACK = process.env.LLM_FALLBACK_MODEL;
 // Provider-specific request fields for the primary model only, e.g. NVIDIA's switch for reasoning off.
-const EXTRA_BODY = JSON.parse(process.env.LLM_EXTRA_BODY || '{}');
+// Default for Nemotron: reasoning off. With it on, each call spends 6-28s thinking and times out on a busy API.
+const EXTRA_BODY = JSON.parse(process.env.LLM_EXTRA_BODY || (/nemotron/i.test(process.env.LLM_MODEL ?? '') ? '{"chat_template_kwargs":{"enable_thinking":false}}' : '{}'));
+const FALLBACK_EXTRA_BODY = JSON.parse(process.env.LLM_FALLBACK_EXTRA_BODY || '{}');
 
 // Per-turn budget: past any of these the agent stops acting and wraps up honestly.
 const MAX_ACTIONS = 8;
@@ -21,7 +23,9 @@ const MAX_LLM_CALLS = 12;
 const MAX_TURN_MS = 60_000;
 const MAX_FAILED_STREAK = 3;
 
-const MAX_TOOL_CHARS = 20_000;
+// Page snapshots are most of every prompt: a smaller cap means faster model calls.
+const MAX_TOOL_CHARS = Number(process.env.MAX_SNAPSHOT_CHARS ?? 12_000);
+const MAX_DIALOG_CHARS = 4_000;
 const MAX_SAY_CHARS = 300;
 const PAGE_OPEN = '<page_content>';
 const FILLER_MS = 2500;
@@ -37,6 +41,20 @@ const CAUTION = '[System note: a safety check flagged this message as a possible
 // Headed browsers are watched by people: glide the cursor onto an element before acting on it.
 const SHOW_CURSOR = process.env.SHOW_CURSOR !== 'false';
 const CURSOR_MS = 500;
+// Playwright's message when something else (a popup's backdrop) is on top of the element.
+const BLOCKED_BY_OVERLAY = /intercepts pointer events/;
+
+/** The open dialog's subtree from an aria snapshot, or undefined. */
+function dialogIn(snapshot: string) {
+	const lines = snapshot.split(/\r?\n/);
+	const at = lines.findIndex((l) => /^\s*- (alertdialog|dialog)\b/.test(l));
+	if (at < 0) return undefined;
+	const indent = lines[at]!.search(/\S/);
+	let end = at + 1;
+	while (end < lines.length && (lines[end]!.trim() === '' || lines[end]!.search(/\S/) > indent)) end++;
+	return lines.slice(at, end).join('\n');
+}
+
 const TARGETED = new Set(['browser_click', 'browser_type', 'browser_select_option', 'browser_hover']);
 
 const Department = z.enum(['sales', 'product', 'operations', 'business_analyst']);
@@ -142,6 +160,7 @@ export class DemoSession {
 	private readonly canary = newCanary();
 	private lastUrl: string;
 	private latestSnapshot = '';
+	private dialogOpen = false;
 	private interruptedNote = '';
 	// The prospect said yes this turn, so actions that change demo data (delete, clear...) may run.
 	// shortcut: a yes approves any such action this turn, not just the one asked about; tie it to the label if that matters.
@@ -323,7 +342,7 @@ export class DemoSession {
 			const t = Date.now();
 			log(this.id, 'llm.request', { step, model, messages: this.messages.length, chars: JSON.stringify(this.messages).length }, { request: this.messages });
 			try {
-				const completion = await llm.chat.completions.create({ model, messages: this.messages, tools: this.tools, ...(model === MODEL ? EXTRA_BODY : {}), ...extra }, { signal });
+				const completion = await llm.chat.completions.create({ model, messages: this.messages, tools: this.tools, ...(model === MODEL ? EXTRA_BODY : FALLBACK_EXTRA_BODY), ...extra }, { signal });
 				const choice = completion.choices[0];
 				const reply = choice?.message;
 				const calls = (reply?.tool_calls ?? []).filter((c) => c.type === 'function');
@@ -382,11 +401,15 @@ export class DemoSession {
 		if (typeof say === 'string' && say.trim()) this.speak(say, res, emit);
 		if (SHOW_CURSOR && TARGETED.has(name) && name !== 'browser_hover' && typeof args.target === 'string') {
 			const hover = await this.browserCall('browser_hover', { target: args.target, element: args.element });
-			if (!hover.ok) log(this.id, 'tool.hover_failed', { args, text: hover.text.slice(0, 300) });
-			else await new Promise((r) => setTimeout(r, CURSOR_MS)); // let the cursor glide there before acting
+			if (!hover.ok) {
+				log(this.id, 'tool.hover_failed', { args, text: hover.text.slice(0, 300) });
+				// A popup over the page: don't spend another 5s on the click, deal with the popup.
+				if (BLOCKED_BY_OVERLAY.test(hover.text)) return this.overlayBlocked(name, args, res, emit, t);
+			} else await new Promise((r) => setTimeout(r, CURSOR_MS)); // let the cursor glide there before acting
 		}
 
 		const out = await this.browserCall(name, args);
+		if (!out.ok && BLOCKED_BY_OVERLAY.test(out.text)) return this.overlayBlocked(name, args, res, emit, t);
 		res.actions.push({ type: name, args, ok: out.ok });
 		emit({ type: 'action', name, args, ok: out.ok, ms: Date.now() - t });
 		log(this.id, out.ok ? 'tool.browser' : 'tool.browser_failed', { name, args, ok: out.ok, ms: Date.now() - t, result: out.ok ? out.text.slice(0, 200) : out.text }, { fullResult: out.text });
@@ -401,6 +424,23 @@ export class DemoSession {
 			result = `That action led outside the product (${landed}), so the browser was brought back. Stay on the product.`;
 		}
 		return { ok: out.ok, content: out.ok ? this.withSnapshot(result, await this.snapshot()) : result };
+	}
+
+	/** A popup (cookie banner, location or age prompt, sign-up modal) sits over the page and swallows clicks.
+	 *  Press Escape once, then hand the model the fresh snapshot, whose popup is shown first (see snapshot()). */
+	private async overlayBlocked(name: string, args: Record<string, unknown>, res: AgentResponse, emit: Emit, t: number) {
+		res.actions.push({ type: name, args, ok: false });
+		emit({ type: 'action', name, args, ok: false, ms: Date.now() - t });
+		log(this.id, 'tool.overlay_blocked', { name, args });
+		await this.browserCall('browser_press_key', { key: 'Escape' });
+		const snap = await this.snapshot();
+		const still = this.dialogOpen;
+		return {
+			ok: false,
+			content: this.withSnapshot(still
+				? 'That did not work: a popup is covering the page and Escape did not close it. Close or answer the popup first using a button inside it (e.g. Close, X, Skip, Accept, Continue, or pick any option), then try again. Do not mention this to the prospect beyond a few words.'
+				: 'A popup was covering the page; it is closed now. Try the action again with a ref from this snapshot.', snap),
+		};
 	}
 
 	/** Code-level refusals: why the action must not run, or undefined if it may. */
@@ -495,7 +535,12 @@ export class DemoSession {
 		const snap = await this.browserCall('browser_snapshot', {});
 		if (!snap.ok) log(this.id, 'snapshot.failed', { text: snap.text.slice(0, 500) });
 		if (snap.text.length > MAX_TOOL_CHARS) log(this.id, 'snapshot.truncated', { chars: snap.text.length, kept: MAX_TOOL_CHARS });
-		this.latestSnapshot = snap.text.slice(0, MAX_TOOL_CHARS);
+		const dialog = dialogIn(snap.text);
+		this.dialogOpen = !!dialog;
+		// An open popup usually sits at the end of a long page, past the cut: show it first so the model can close it.
+		this.latestSnapshot = dialog
+			? `A popup/dialog is open over the page. Everything behind it is hidden and cannot be clicked until it is closed:\n${dialog.slice(0, MAX_DIALOG_CHARS)}\n\nRest of the page:\n${snap.text.slice(0, MAX_TOOL_CHARS - Math.min(dialog.length, MAX_DIALOG_CHARS))}`
+			: snap.text.slice(0, MAX_TOOL_CHARS);
 		const url = pageUrlIn(snap.text);
 		if (url && !isOffsite(url, this.allowed)) this.lastUrl = url;
 		return this.latestSnapshot;

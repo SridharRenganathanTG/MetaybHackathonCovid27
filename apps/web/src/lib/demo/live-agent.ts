@@ -8,9 +8,16 @@ import { departments, type BrowserAction, type DemoAgent, type DemoEvent, type D
  * Sessions are created through our own /api/agent/sessions proxy, so the agent needs no CORS setup.
  */
 
-/** Sent once the call opens, so MetaMate speaks first. It is not shown to the prospect. */
-const INTRO =
-  "Greet me in one short sentence as MetaMate, give a two-sentence overview of this product, then ask what I'd like to see first.";
+/**
+ * Sent once the call opens, so MetaMate explores the product and starts the walkthrough by itself.
+ * It is not shown to the prospect. Kept within the agent's per-turn budget (8 actions, ~60 s).
+ */
+const intro = (name: string) =>
+  `You are giving a live product walkthrough of ${name} to a business decision-maker, not a developer. ` +
+  "Greet me in one short sentence as MetaMate. In two sentences, say what this product does and the business problem it solves. " +
+  "Then explore it for me: open its two or three most important sections one by one, and for each say in one plain sentence " +
+  "what it is and why it matters to the business (time saved, money, fewer mistakes). Avoid technical words. " +
+  "Finish by asking which part I'd like to go deeper on. I can interrupt you any time with questions.";
 
 type AgentWireEvent =
   | { type: "frame"; data: string }
@@ -26,12 +33,16 @@ type AgentWireEvent =
     }
   | { type: "error"; error: string };
 
+import type { Room } from "livekit-client";
+
 export type LiveAgentOptions = {
   /** The product to demo. Must be a URL the agent's browser can open. */
   url: string;
+  /** The product's display name, e.g. "StockPilot" */
+  name?: string;
   /** Agent WebSocket base, e.g. ws://localhost:4100 */
   wsBase: string;
-  /** Also put the agent into this LiveKit room (screen share + chat). */
+  /** LiveKit room: the agent publishes its browser there as a screen share, and this page plays it. */
   room?: string;
 };
 
@@ -56,6 +67,10 @@ export class LiveDemoAgent implements DemoAgent {
   // Mic in
   private wantMic = false;
   private mic: { ctx: AudioContext; stream: MediaStream } | null = null;
+
+  // Screen over LiveKit
+  private lk: Room | null = null;
+  private lkVideo = false; // once LiveKit video plays, the WebSocket frames are ignored
 
   constructor(private opts: LiveAgentOptions) {}
 
@@ -99,11 +114,14 @@ export class LiveDemoAgent implements DemoAgent {
       this.gain.connect(this.out.destination);
       void this.out.resume();
 
-      const res = await fetch("/api/agent/sessions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: this.opts.url, ...(this.opts.room ? { room: this.opts.room } : {}) }),
-      });
+      let room = this.opts.room;
+      let res = await this.startSession(room);
+      if (!res.ok && room) {
+        // The agent couldn't join LiveKit (keys, network…): run the demo anyway, screen over the WebSocket.
+        this.emit({ type: "agent.error", message: "LiveKit is unavailable, so MetaMate's screen comes directly from the agent." });
+        room = undefined;
+        res = await this.startSession(undefined);
+      }
       const body = (await res.json().catch(() => ({}))) as { sessionId?: string; error?: string };
       if (!res.ok || !body.sessionId) throw new Error(body.error ?? `Could not start MetaMate (HTTP ${res.status})`);
 
@@ -117,7 +135,7 @@ export class LiveDemoAgent implements DemoAgent {
       ws.binaryType = "arraybuffer";
       this.ws = ws;
       ws.onopen = () => {
-        this.send({ type: "text", text: INTRO });
+        this.send({ type: "text", text: intro(this.opts.name || "this product") });
         if (this.wantMic) void this.startMic();
       };
       ws.onmessage = (e) => {
@@ -128,14 +146,76 @@ export class LiveDemoAgent implements DemoAgent {
         this.stopMic();
         if (!this.closed) this.emit({ type: "agent.error", message: "Lost the connection to MetaMate." });
       };
+
+      if (room) void this.joinLiveKit(room, gen);
     } catch (err) {
       if (gen === this.gen) this.emit({ type: "agent.error", message: (err as Error).message });
+    }
+  }
+
+  private startSession(room: string | undefined) {
+    return fetch("/api/agent/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: this.opts.url, ...(room ? { room } : {}) }),
+    });
+  }
+
+  /** Join the demo's LiveKit room and play MetaMate's screen share. */
+  private async joinLiveKit(roomName: string, gen: number) {
+    try {
+      const { Room, RoomEvent, Track } = await import("livekit-client");
+      const res = await fetch(`/api/token?${new URLSearchParams({ room: roomName, name: "Prospect" })}`);
+      const body = (await res.json().catch(() => ({}))) as { token?: string; serverUrl?: string; error?: string };
+      if (!res.ok || !body.token || !body.serverUrl) throw new Error(body.error ?? `LiveKit token failed (HTTP ${res.status})`);
+      if (this.closed || gen !== this.gen) return;
+
+      const room = new Room({ adaptiveStream: true, dynacast: true });
+      this.lk = room;
+
+      const isScreen = (source: string, kind: string) => source === Track.Source.ScreenShare && kind === Track.Kind.Video;
+      const show = (track: { mediaStreamTrack: MediaStreamTrack }) => {
+        this.lkVideo = true;
+        this.emit({ type: "screen.video", stream: new MediaStream([track.mediaStreamTrack]) });
+      };
+      const hide = () => {
+        this.lkVideo = false;
+        this.emit({ type: "screen.video", stream: null });
+      };
+
+      room.on(RoomEvent.TrackSubscribed, (track, publication) => {
+        if (isScreen(publication.source, track.kind)) show(track);
+      });
+      room.on(RoomEvent.TrackUnsubscribed, (track, publication) => {
+        if (isScreen(publication.source, track.kind)) hide();
+      });
+      room.on(RoomEvent.Disconnected, () => {
+        if (this.lkVideo) hide();
+      });
+
+      await room.connect(body.serverUrl, body.token, { autoSubscribe: true });
+      if (this.closed || gen !== this.gen) {
+        void room.disconnect();
+        return;
+      }
+      // MetaMate joined before us, so its screen share may already be there.
+      for (const participant of room.remoteParticipants.values()) {
+        for (const pub of participant.trackPublications.values()) {
+          if (pub.track && isScreen(pub.source, pub.track.kind)) show(pub.track);
+        }
+      }
+    } catch (err) {
+      // The screen keeps coming over the WebSocket, so the demo goes on.
+      console.warn("LiveKit:", (err as Error).message);
     }
   }
 
   private close() {
     if (this.closed) return;
     this.closed = true;
+    void this.lk?.disconnect();
+    this.lk = null;
+    this.lkVideo = false;
     this.stopMic();
     this.stopPlayback();
     this.ws?.close();
@@ -154,7 +234,7 @@ export class LiveDemoAgent implements DemoAgent {
   private handle(ev: AgentWireEvent) {
     switch (ev.type) {
       case "frame":
-        this.emit({ type: "screen.frame", data: ev.data });
+        if (!this.lkVideo) this.emit({ type: "screen.frame", data: ev.data });
         break;
       case "transcript":
         this.emit({ type: "prospect.hearing", text: ev.text });

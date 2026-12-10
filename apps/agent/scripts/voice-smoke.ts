@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 
-const BASE = `http://localhost:${process.env.PORT ?? 4000}`;
+const BASE = `http://localhost:${process.env.AGENT_PORT ?? process.env.PORT ?? 4100}`;
 const KEY = process.env.DEEPGRAM_API_KEY!;
 
 async function speech(text: string) {

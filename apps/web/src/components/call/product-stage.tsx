@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { CursorIcon } from "./icons";
 
@@ -28,7 +28,7 @@ function Spot({ children, className }: { children: ReactNode; className?: string
     <div
       className={cn(
         "relative rounded-xl transition-[box-shadow] duration-700",
-        on && "z-10 shadow-[0_0_0_2px_var(--color-brand),0_0_40px_4px_rgb(110_90_240/0.4),0_0_0_9999px_rgb(4_5_12/0.62)]",
+        on && "z-10 shadow-[0_0_0_2px_var(--color-brand),0_0_40px_4px_rgb(90_108_242/0.35),0_0_0_9999px_rgb(20_20_60/0.16)]",
         className,
       )}
     >
@@ -43,6 +43,7 @@ export function ProductStage({
   ready,
   spotlight,
   frame,
+  video,
 }: {
   page: string;
   actionLabel: string | null;
@@ -50,15 +51,21 @@ export function ProductStage({
   spotlight: boolean;
   /** Live agent: latest picture of its browser (base64 JPEG). undefined = mock mode. */
   frame?: string | null;
+  /** Live agent: its browser as LiveKit video. Preferred over frames when present. */
+  video?: MediaStream | null;
 }) {
-  const live = frame !== undefined;
+  const live = frame !== undefined || video !== undefined;
   return (
     <div className="relative h-full w-full overflow-hidden bg-canvas">
       {live ? (
         // The agent's real browser. It paints its own cursor and highlights what it points at.
-        frame && (
+        video ? (
+          <LiveVideo stream={video} />
+        ) : (
+          frame && (
           // eslint-disable-next-line @next/next/no-img-element -- a live video frame, not a static asset
-          <img src={`data:image/jpeg;base64,${frame}`} alt="MetaMate's screen" className="h-full w-full bg-black object-contain" />
+          <img src={`data:image/jpeg;base64,${frame}`} alt="MetaMate's screen" className="h-full w-full bg-surface-2 object-contain" />
+          )
         )
       ) : (
         <SpotlightOn.Provider value={spotlight}>
@@ -70,12 +77,36 @@ export function ProductStage({
 
       {/* What MetaMate is doing right now */}
       {actionLabel && (
-        <div className="absolute top-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-brand/40 bg-surface/90 px-3.5 py-1.5 text-sm text-brand-light shadow-glow backdrop-blur">
+        <div className="absolute top-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-brand/30 bg-canvas/95 px-3.5 py-1.5 text-sm text-brand-light shadow-glow backdrop-blur">
           <span className="size-3.5 animate-spin rounded-full border-2 border-brand/30 border-t-brand" />
           {actionLabel}…
         </div>
       )}
     </div>
+  );
+}
+
+/** MetaMate's screen share from LiveKit. */
+function LiveVideo({ stream }: { stream: MediaStream }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = stream;
+    void el.play().catch(() => {});
+    return () => {
+      el.srcObject = null;
+    };
+  }, [stream]);
+  return (
+    <video
+      ref={ref}
+      autoPlay
+      playsInline
+      muted
+      aria-label="MetaMate's screen"
+      className="h-full w-full bg-surface-2 object-contain"
+    />
   );
 }
 

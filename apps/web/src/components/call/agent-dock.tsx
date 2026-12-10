@@ -47,7 +47,7 @@ export function AskBar({
   }
 
   return (
-    <div className="flex w-full max-w-3xl items-center gap-4 rounded-[28px] border border-white/10 bg-surface/80 py-3 pr-3 pl-4 shadow-panel backdrop-blur-xl">
+    <div className="flex w-full max-w-3xl items-center gap-4 rounded-[28px] border border-line bg-canvas/90 py-3 pr-3 pl-4 shadow-panel backdrop-blur-xl">
       <AvatarStack
         handoff={handoff}
         agentActive={active && speakerTone === "agent"}
@@ -107,7 +107,7 @@ export function AskBar({
           title={sttSupported ? (listening ? "Mute your mic" : "Turn on your mic") : "Voice needs Chrome. Type instead."}
           className={cn(
             "relative flex size-12 cursor-pointer items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40",
-            listening ? "bg-success text-canvas" : "bg-surface-3 text-danger hover:bg-danger/20",
+            listening ? "bg-success text-white" : "bg-surface-3 text-danger hover:bg-danger/20",
           )}
         >
           {listening && <span className="absolute -inset-1 animate-ping rounded-full border-2 border-success/40" />}
@@ -142,7 +142,7 @@ function AvatarStack({
         ) : (
           <div className="relative -ml-2.5">
             {humanActive && <span className="absolute -inset-1.5 animate-ping rounded-full bg-human/30" />}
-            <div className="relative flex size-11 items-center justify-center rounded-full bg-[#3a2420] text-sm font-semibold text-human ring-[3px] ring-surface">
+            <div className="relative flex size-11 items-center justify-center rounded-full bg-human-soft text-sm font-semibold text-human ring-[3px] ring-surface">
               {(handoff.name ?? "?").slice(0, 2).toUpperCase()}
             </div>
           </div>
