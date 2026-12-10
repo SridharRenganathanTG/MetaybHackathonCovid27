@@ -14,7 +14,7 @@ export type DemoTarget = {
  * Which agent and which product this page demos. Browser only.
  * - Live (the real metamate-agent) when NEXT_PUBLIC_AGENT_WS_URL is set in apps/.env.
  * - Mock (scripted) otherwise, or when the page URL has ?mock=1. Handy for UI work and as a backup on stage.
- * - Product: ?url=… on the page, else NEXT_PUBLIC_DEMO_URL, else a public test app.
+ * - Product: ?url=… on the page, else NEXT_PUBLIC_DEMO_URL, else our StockPilot at /stockpilot.
  *   Name: ?name=… , else NEXT_PUBLIC_DEMO_NAME, else taken from the URL.
  */
 export function getDemoTarget(): DemoTarget {
@@ -22,7 +22,9 @@ export function getDemoTarget(): DemoTarget {
   const live = Boolean(process.env.NEXT_PUBLIC_AGENT_WS_URL) && !params.has("mock");
   if (!live) return { mode: "mock", name: "StockPilot", url: "" };
 
-  const url = params.get("url") || process.env.NEXT_PUBLIC_DEMO_URL || "https://demo.playwright.dev/todomvc";
+  // Default: our own StockPilot, served by this web app (the agent runs on the same machine).
+  const url =
+    params.get("url") || process.env.NEXT_PUBLIC_DEMO_URL || `${window.location.origin}/stockpilot/dashboard`;
   const name = params.get("name") || process.env.NEXT_PUBLIC_DEMO_NAME || nameFromUrl(url);
   return { mode: "live", name, url };
 }
