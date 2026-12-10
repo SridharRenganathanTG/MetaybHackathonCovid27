@@ -11,13 +11,13 @@ test('allowed origins: demo URL plus product map pages (absolute and relative)',
 
 test('offsite: other origins, other schemes and garbage are offsite', () => {
 	const allowed = new Set(['https://app.example.com']);
-	assert.equal(isOffsite('https://app.example.com/orders?x=1', allowed), false);
-	assert.equal(isOffsite('https://evil.example', allowed), true);
-	assert.equal(isOffsite('https://app.example.com.evil.io/', allowed), true);
-	assert.equal(isOffsite('http://app.example.com/', allowed), true); // scheme is part of the origin
-	assert.equal(isOffsite('javascript:alert(1)', allowed), true);
-	assert.equal(isOffsite('file:///etc/passwd', allowed), true);
-	assert.equal(isOffsite('not a url', allowed), true);
+	assert.equal(isOffsite('https://app.example.com/orders?x=1', allowed, false), false);
+	assert.equal(isOffsite('https://evil.example', allowed, false), true);
+	assert.equal(isOffsite('https://app.example.com.evil.io/', allowed, false), true);
+	assert.equal(isOffsite('http://app.example.com/', allowed, false), true); // scheme is part of the origin
+	assert.equal(isOffsite('javascript:alert(1)', allowed, false), true);
+	assert.equal(isOffsite('file:///etc/passwd', allowed, false), true);
+	assert.equal(isOffsite('not a url', allowed, false), true);
 });
 
 test('page URL is read from a Playwright MCP result', () => {
@@ -59,4 +59,13 @@ test('refOf: bare refs pass through, echoed snapshot syntax is reduced', () => {
 test('isYes: go-aheads count, refusals and hedges do not', () => {
 	for (const t of ['Yes', 'yes, go ahead.', 'Sure!', 'Okay do it', 'Go ahead and clear them', 'Yeah please']) assert.ok(isYes(t), t);
 	for (const t of ['No', 'Yes, but don\'t delete anything', 'Wait, what does that do?', 'Delete all my tasks', 'not now', 'okay wait']) assert.ok(!isYes(t), t);
+});
+
+test('any-site mode allows every http(s) page but still blocks other schemes', () => {
+	const allowed = allowedOrigins('https://app.example.com/dash');
+	assert.equal(isOffsite('https://www.notion.so/product', allowed, true), false);
+	assert.equal(isOffsite('http://localhost:3000/stockpilot', allowed, true), false);
+	assert.equal(isOffsite('javascript:alert(1)', allowed, true), true);
+	assert.equal(isOffsite('file:///etc/passwd', allowed, true), true);
+	assert.equal(isOffsite('not a url', allowed, true), true);
 });

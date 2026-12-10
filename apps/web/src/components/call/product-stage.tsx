@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { CursorIcon } from "./icons";
 
@@ -43,6 +43,7 @@ export function ProductStage({
   ready,
   spotlight,
   frame,
+  video,
 }: {
   page: string;
   actionLabel: string | null;
@@ -50,15 +51,21 @@ export function ProductStage({
   spotlight: boolean;
   /** Live agent: latest picture of its browser (base64 JPEG). undefined = mock mode. */
   frame?: string | null;
+  /** Live agent: its browser as LiveKit video. Preferred over frames when present. */
+  video?: MediaStream | null;
 }) {
-  const live = frame !== undefined;
+  const live = frame !== undefined || video !== undefined;
   return (
     <div className="relative h-full w-full overflow-hidden bg-canvas">
       {live ? (
         // The agent's real browser. It paints its own cursor and highlights what it points at.
-        frame && (
+        video ? (
+          <LiveVideo stream={video} />
+        ) : (
+          frame && (
           // eslint-disable-next-line @next/next/no-img-element -- a live video frame, not a static asset
           <img src={`data:image/jpeg;base64,${frame}`} alt="MetaMate's screen" className="h-full w-full bg-surface-2 object-contain" />
+          )
         )
       ) : (
         <SpotlightOn.Provider value={spotlight}>
@@ -76,6 +83,30 @@ export function ProductStage({
         </div>
       )}
     </div>
+  );
+}
+
+/** MetaMate's screen share from LiveKit. */
+function LiveVideo({ stream }: { stream: MediaStream }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = stream;
+    void el.play().catch(() => {});
+    return () => {
+      el.srcObject = null;
+    };
+  }, [stream]);
+  return (
+    <video
+      ref={ref}
+      autoPlay
+      playsInline
+      muted
+      aria-label="MetaMate's screen"
+      className="h-full w-full bg-surface-2 object-contain"
+    />
   );
 }
 

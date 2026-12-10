@@ -7,7 +7,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useSpeech } from "@/hooks/use-speech";
 import { cn } from "@/lib/cn";
-import { createDemoAgent, getDemoTarget, type DemoTarget } from "@/lib/demo/agent";
+import { createDemoAgent, getDemoTarget, nameFromUrl, normalizeUrl, type DemoTarget } from "@/lib/demo/agent";
 import type { AgentStatus, DemoAgent, DemoEvent, Handoff, Speaker, TranscriptLine } from "@/lib/demo/types";
 import { AgendaRail } from "./agenda-rail";
 import { AskBar } from "./agent-dock";
@@ -41,6 +41,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   // Live agent only
   const [live, setLive] = useState(false);
   const [frame, setFrame] = useState<string | null>(null);
+  const [video, setVideo] = useState<MediaStream | null>(null);
   const [hearing, setHearing] = useState("");
   const [micOn, setMicOn] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -159,6 +160,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           setFrame(e.data);
           setReady(true);
           break;
+        case "screen.video":
+          setVideo(e.stream);
+          if (e.stream) setReady(true);
+          break;
         case "prospect.hearing":
           setHearing(e.text);
           break;
@@ -246,10 +251,12 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     };
   }, [started, wakeControls]);
 
-  function start(withMic: boolean) {
+  function start(withMic: boolean, chosenUrl?: string) {
     // Must run inside the click: browsers only allow full screen and sound after a user gesture.
     void document.documentElement.requestFullscreen?.().catch(() => {});
-    const agent = createDemoAgent(sessionId);
+    const chosen = chosenUrl ? { url: chosenUrl, name: nameFromUrl(chosenUrl) } : undefined;
+    if (chosen) setTarget((t) => (t ? { ...t, ...chosen } : t));
+    const agent = createDemoAgent(sessionId, chosen);
     agentRef.current = agent;
     setLive(agent.kind === "live");
     if (agent.kind === "mock" && "speechSynthesis" in window) {
@@ -304,7 +311,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   // The agenda lists StockPilot's sections, so it only makes sense when StockPilot is the product.
   const showAgenda = productName === "StockPilot";
 
-  if (!started) return <StartGate onStart={start} micSupported={true} productName={productName} />;
+  if (!started) return <StartGate onStart={start} micSupported={true} target={target} />;
 
   const statusText =
     status === "connecting"
@@ -358,6 +365,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         ready={ready}
         spotlight={spotlight}
         frame={live ? frame : undefined}
+        video={live ? video : undefined}
       />
 
       {/* Top controls: fade in on mouse move */}
@@ -464,52 +472,129 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   );
 }
 
-/** First screen: one click starts the demo in full screen (browsers need a click for full screen and sound). */
+/**
+ * First screen. With the real agent, the prospect can paste any product's URL; MetaMate explores it and
+ * gives a guided walkthrough. One click starts it in full screen (browsers need a click for full screen and sound).
+ */
 function StartGate({
   onStart,
   micSupported,
-  productName,
+  target,
 }: {
-  onStart: (withMic: boolean) => void;
+  onStart: (withMic: boolean, url?: string) => void;
   micSupported: boolean;
-  productName: string;
+  target: DemoTarget | null;
 }) {
   const [withMic, setWithMic] = useState(true);
+  const [urlInput, setUrlInput] = useState<string | null>(null); // null = untouched, use the default
+  const [error, setError] = useState<string | null>(null);
+
+  const live = target?.mode === "live";
+  const defaultUrl = target?.url ?? "";
+  const typed = urlInput ?? defaultUrl;
+  const parsed = normalizeUrl(typed);
+  const productName = live ? (parsed ? nameFromUrl(parsed) : "your product") : (target?.name ?? "StockPilot");
+
+  function go() {
+    if (!live) return onStart(withMic && micSupported);
+    if (!parsed) {
+      setError("Enter a full website address, like https://your-product.com");
+      return;
+    }
+    onStart(withMic && micSupported, parsed);
+  }
 
   return (
-    <div className="bg-aurora relative flex h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center">
+    <div className="bg-aurora relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-6 py-12 text-center">
       <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(60%_50%_at_50%_45%,black,transparent)]" />
 
       <div className="relative">
         <span className="absolute -inset-8 animate-ping rounded-full bg-brand/10 [animation-duration:2.4s]" />
         <span className="absolute -inset-10 rounded-full bg-brand/20 blur-3xl" />
-        <LogoMark className="relative size-28" />
+        <LogoMark className="relative size-24" />
       </div>
 
-      <h1 className="relative mt-10 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-        Your live demo of <span className="text-gradient">{productName}</span> is ready
+      <h1 className="relative mt-8 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+        Your live demo of <span className="text-gradient">{productName}</span>
       </h1>
       <p className="relative mt-4 max-w-xl text-lg text-pretty text-muted">
-        MetaMate will walk you through the real product. Ask anything as you go, and bring in a person from the team
-        whenever you want.
+        {live
+          ? "Paste any product's website. MetaMate explores it, walks you through it in plain business terms, and answers your questions live."
+          : "MetaMate will walk you through the real product. Ask anything as you go, and bring in a person from the team whenever you want."}
       </p>
 
-      <Button size="lg" className="relative mt-10 h-14 rounded-full px-10 text-lg" onClick={() => onStart(withMic && micSupported)}>
-        Start demo
-      </Button>
+      <form
+        className="relative mt-8 flex w-full max-w-xl flex-col items-center gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          go();
+        }}
+      >
+        {live && (
+          <div className="w-full text-left">
+            <label htmlFor="demo-url" className="mb-1.5 block text-sm font-medium text-fg">
+              Product website
+            </label>
+            <div
+              className={cn(
+                "flex items-center gap-2 rounded-2xl border bg-canvas/90 p-1.5 pl-4 shadow-panel backdrop-blur transition focus-within:border-brand",
+                error ? "border-danger/60" : "border-line-strong",
+              )}
+            >
+              <svg viewBox="0 0 24 24" className="size-5 shrink-0 text-subtle" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z" />
+              </svg>
+              <input
+                id="demo-url"
+                type="text"
+                inputMode="url"
+                autoComplete="url"
+                spellCheck={false}
+                value={typed}
+                onChange={(e) => {
+                  setUrlInput(e.target.value);
+                  setError(null);
+                }}
+                placeholder="https://your-product.com"
+                className="h-11 min-w-0 flex-1 bg-transparent text-base text-fg placeholder:text-subtle focus:outline-none"
+              />
+              {urlInput !== null && urlInput !== defaultUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUrlInput(null);
+                    setError(null);
+                  }}
+                  className="shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs text-muted hover:bg-surface-2 hover:text-fg"
+                >
+                  Use StockPilot
+                </button>
+              )}
+            </div>
+            <p className={cn("mt-1.5 text-xs", error ? "text-danger" : "text-subtle")}>
+              {error ?? "Works best with public sites or a demo account. MetaMate stays on this site and never clicks pay or delete."}
+            </p>
+          </div>
+        )}
 
-      <label className="relative mt-5 flex cursor-pointer items-center gap-2 text-sm text-muted">
-        <input
-          type="checkbox"
-          checked={withMic && micSupported}
-          disabled={!micSupported}
-          onChange={(e) => setWithMic(e.target.checked)}
-          className="size-4 accent-[var(--color-brand)]"
-        />
-        {micSupported ? "Talk with my microphone" : "Voice needs Chrome. You can type your questions."}
-      </label>
+        <Button type="submit" size="lg" className="h-14 rounded-full px-10 text-lg">
+          {live ? "Start walkthrough" : "Start demo"}
+        </Button>
 
-      <p className="relative mt-10 text-xs text-subtle">Opens in full screen · Turn your sound on · Press Esc to leave full screen</p>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
+          <input
+            type="checkbox"
+            checked={withMic && micSupported}
+            disabled={!micSupported}
+            onChange={(e) => setWithMic(e.target.checked)}
+            className="size-4 accent-[var(--color-brand)]"
+          />
+          {micSupported ? "Talk with my microphone" : "Voice needs Chrome. You can type your questions."}
+        </label>
+      </form>
+
+      <p className="relative mt-8 text-xs text-subtle">Opens in full screen · Turn your sound on · Press Esc to leave full screen</p>
     </div>
   );
 }

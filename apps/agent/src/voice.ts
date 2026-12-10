@@ -21,7 +21,12 @@ const FLUX_URL = 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encodin
 const TTS_URL = `https://api.deepgram.com/v1/speak?model=${VOICE}&encoding=linear16&sample_rate=24000&container=none`;
 const TTS_BYTES_PER_SEC = 24000 * 2;
 // Barge in only once the prospect has said a couple of words, so a cough or a "mm-hm" doesn't cut the agent off.
-const BARGE_IN_WORDS = 2;
+const BARGE_IN_WORDS = 3;
+// Room noise and side chatter arrive as short fragments ("I think", "Saudi"). Ignore one-word turns unless
+// they are a real short answer, and merge turns that end close together into one question.
+const SHORT_OK = /^(yes|yeah|yep|no|nope|ok|okay|sure|stop|wait|go|next|thanks|thank you|go ahead|continue|pricing|sales)\b/i;
+const MERGE_MS = 900;
+const TTS_RETRIES = 1;
 
 export function attachVoice(client: WebSocket, session: DemoSession) {
 	const id = session.id;
@@ -52,7 +57,8 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 			const text = queue.shift()!;
 			ttsAbort = new AbortController();
 			const t = Date.now();
-			try {
+			let sent = false;
+			for (let attempt = 0; ; attempt++) try {
 				const r = await fetch(TTS_URL, {
 					method: 'POST',
 					headers: { Authorization: `Token ${KEY}`, 'content-type': 'application/json' },
@@ -68,17 +74,26 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 					carry = even < buf.length ? buf.subarray(even) : undefined;
 					if (!even || client.readyState !== WebSocket.OPEN) continue;
 					client.send(buf.subarray(0, even));
+					sent = true;
 					audioEndsAt = Math.max(audioEndsAt, Date.now()) + (even / TTS_BYTES_PER_SEC) * 1000;
 					if (firstAudioPending) {
 						firstAudioPending = false;
 						log(id, 'voice.first_audio', { msSinceTurnEnd: Date.now() - turnStartedAt, text });
 					}
 				}
-				log(id, 'voice.tts', { ms: Date.now() - t, chars: text.length });
+				log(id, 'voice.tts', { ms: Date.now() - t, chars: text.length, attempt });
+				break;
 			} catch (e) {
 				// Barged in: this sentence is dropped, but keep draining, since the next turn may already have queued speech.
-				if (ttsAbort.signal.aborted) continue;
+				if (ttsAbort.signal.aborted) break;
+				// A network blip ("fetch failed") before any audio went out: try once more.
+				if (!sent && attempt < TTS_RETRIES) {
+					log(id, 'voice.tts_retry', { text, ...errInfo(e) });
+					await new Promise((r) => setTimeout(r, 300));
+					continue;
+				}
 				log(id, 'voice.tts_failed', { text, ...errInfo(e) });
+				break;
 			}
 		}
 		speaking = false;
@@ -118,6 +133,23 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 		void session.interrupt('barge-in');
 	};
 
+	// Finished spoken turns are held briefly and merged, so a burst of fragments becomes one question
+	// instead of each one interrupting the last.
+	let heard: string[] = [];
+	let heardTimer: NodeJS.Timeout | undefined;
+	const hear = (transcript: string) => {
+		const words = transcript.trim().split(/\s+/).length;
+		if (words < 2 && !SHORT_OK.test(transcript.trim())) return log(id, 'voice.ignored', { transcript, why: 'too short' });
+		heard.push(transcript.trim());
+		clearTimeout(heardTimer);
+		heardTimer = setTimeout(() => {
+			const text = heard.join(' ');
+			heard = [];
+			send({ type: 'user', text });
+			void runTurn(text);
+		}, MERGE_MS);
+	};
+
 	// ── Speech in: Deepgram Flux, opened on the first mic frame, reopened if it drops ──
 	let flux: WebSocket | undefined;
 	let pending: Buffer[] = [];
@@ -154,8 +186,7 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 				bargedThisTurn = false;
 				if (!transcript.trim()) return;
 				log(id, 'voice.eot', { transcript, confidence: m.end_of_turn_confidence, trigger: m.trigger });
-				send({ type: 'user', text: transcript });
-				void runTurn(transcript);
+				hear(transcript);
 			}
 		});
 		ws.on('unexpected-response', (_req, res) => {
@@ -194,6 +225,7 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 
 	client.on('close', () => {
 		log(id, 'voice.disconnected');
+		clearTimeout(heardTimer);
 		stopSpeaking();
 		if (flux?.readyState === WebSocket.OPEN) flux.send(JSON.stringify({ type: 'CloseStream' }));
 		flux?.close();

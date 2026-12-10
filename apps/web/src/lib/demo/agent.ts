@@ -29,17 +29,22 @@ export function getDemoTarget(): DemoTarget {
   return { mode: "live", name, url };
 }
 
-/** Call inside the Start click: the live agent needs that click to play sound. */
-export function createDemoAgent(sessionId: string): DemoAgent {
-  const target = getDemoTarget();
+/**
+ * Call inside the Start click: the live agent needs that click to play sound.
+ * `chosen` is what the prospect typed on the start screen (a product URL), if anything.
+ */
+export function createDemoAgent(sessionId: string, chosen?: { url: string; name: string }): DemoAgent {
+  const target = chosen ? { ...getDemoTarget(), ...chosen } : getDemoTarget();
   const wsBase = process.env.NEXT_PUBLIC_AGENT_WS_URL;
   if (target.mode === "mock" || !wsBase) return new MockDemoAgent();
-  // Joining LiveKit is opt-in: if it fails, the agent refuses to start the session.
-  const room = process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "1" ? `demo-${sessionId}` : undefined;
-  return new LiveDemoAgent({ url: target.url, wsBase, room });
+  // The agent's screen comes to this page through LiveKit (room demo-<id>). Set NEXT_PUBLIC_AGENT_JOIN_LIVEKIT=0 to turn it off.
+  const room =
+    process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "0" ? undefined : `demo-${sessionId.replace(/[^\w-]/g, "").slice(0, 50)}`;
+  return new LiveDemoAgent({ url: target.url, name: target.name, wsBase, room });
 }
 
-function nameFromUrl(url: string) {
+/** "https://www.notion.so/" → "Notion". Used for the product's display name. */
+export function nameFromUrl(url: string) {
   if (/stockpilot/i.test(url)) return "StockPilot";
   try {
     const u = new URL(url);
@@ -56,4 +61,18 @@ function nameFromUrl(url: string) {
 
 function cap(word: string) {
   return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** A URL the agent's browser can open: http(s) only. Adds https:// when it's missing. */
+export function normalizeUrl(input: string): string | null {
+  const raw = input.trim();
+  if (!raw) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if (!u.hostname.includes(".") && u.hostname !== "localhost") return null;
+    return u.href;
+  } catch {
+    return null;
+  }
 }
