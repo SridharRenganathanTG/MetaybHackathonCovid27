@@ -31,7 +31,7 @@ export function HeroBackdrop() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-0 h-[820px] overflow-hidden [mask-image:linear-gradient(black_75%,transparent)] motion-reduce:hidden"
+      className="pointer-events-none absolute inset-x-0 top-0 h-svh overflow-hidden [mask-image:linear-gradient(black_75%,transparent)] motion-reduce:hidden"
     >
       <svg
         className="absolute inset-x-0 top-0 h-full w-[200%] min-w-[2880px]"

@@ -201,3 +201,29 @@
     animation: none !important;
   }
 }
+
+/* Landing header: clear over the hero, frosted glass after ~100px of scrolling (no JS) */
+.mm-header {
+  background: rgb(255 255 255 / 0.72);
+  backdrop-filter: blur(14px);
+  border-color: var(--color-line);
+}
+@supports (animation-timeline: scroll()) {
+  .mm-header {
+    animation: mm-header-glass linear both;
+    animation-timeline: scroll();
+    animation-range: 0 120px;
+  }
+}
+@keyframes mm-header-glass {
+  from {
+    background: rgb(255 255 255 / 0);
+    backdrop-filter: blur(0);
+    border-color: transparent;
+  }
+  to {
+    background: rgb(255 255 255 / 0.72);
+    backdrop-filter: blur(14px);
+    border-color: var(--color-line);
+  }
+}

@@ -34,7 +34,8 @@ const builtWith = [
 export default function Home() {
   return (
     <div className="bg-aurora flex flex-1 flex-col">
-      <header className="sticky top-0 z-20 border-b border-line/70 bg-canvas/75 backdrop-blur">
+      {/* Floats over the hero, see-through at the top; turns to frosted glass once you scroll */}
+      <header className="mm-header fixed inset-x-0 top-0 z-30 border-b border-transparent">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6">
           <Logo />
           <nav className="flex items-center gap-1">
@@ -58,43 +59,46 @@ export default function Home() {
           <div className="bg-hero-glow pointer-events-none absolute inset-0" />
           <HeroBackdrop />
 
-          <div className="relative mx-auto flex max-w-6xl flex-col items-center px-6 pt-12 pb-16 text-center sm:pt-16">
-            {/* Logo lands first: small to big, from a little above; then it floats gently */}
-            <div className="mm-logo animate-[mm-logo-in_1s_cubic-bezier(0.22,1,0.36,1)_both]">
-              <Image
-                src="/metamate-mark-hero.png"
-                alt=""
-                width={487}
-                height={318}
-                priority
-                className="h-auto w-44 animate-[mm-float_6s_ease-in-out_1.2s_infinite] drop-shadow-[0_18px_30px_rgb(90_108_242/0.3)] sm:w-52"
-              />
-            </div>
+          <div className="relative mx-auto flex max-w-6xl flex-col items-center px-6 pb-16 text-center">
+            {/* First screen: exactly one viewport tall, content centred; the preview starts below the fold */}
+            <div className="flex min-h-svh flex-col items-center justify-center pt-16 pb-8">
+              {/* Logo lands first: small to big, from a little above; then it floats gently */}
+              <div className="mm-logo animate-[mm-logo-in_1s_cubic-bezier(0.22,1,0.36,1)_both]">
+                <Image
+                  src="/metamate-mark-hero.png"
+                  alt=""
+                  width={487}
+                  height={318}
+                  priority
+                  className="h-auto w-28 animate-[mm-float_6s_ease-in-out_1.2s_infinite] drop-shadow-[0_14px_24px_rgb(90_108_242/0.3)] sm:w-32"
+                />
+              </div>
 
-            <div className="mm-rise mt-8 [animation-delay:0.5s]">
-              <Badge tone="brand" dot pulse>
-                AI demo agent + your team, in one call
-              </Badge>
-            </div>
+              <div className="mm-rise mt-6 [animation-delay:0.5s]">
+                <Badge tone="brand" dot pulse>
+                  AI demo agent + your team, in one call
+                </Badge>
+              </div>
 
-            <h1 className="mm-rise mt-6 max-w-3xl [animation-delay:0.65s] text-5xl font-semibold tracking-tight text-balance sm:text-6xl">
-              Your demo&apos;s best{" "}
-              <span className="text-gradient">teammate</span>
-            </h1>
+              <h1 className="mm-rise mt-5 max-w-4xl [animation-delay:0.65s] text-5xl font-semibold tracking-tight text-balance sm:text-6xl">
+                Your demo&apos;s best{" "}
+                <span className="text-gradient">teammate</span>
+              </h1>
 
-            <p className="mm-rise mt-5 max-w-2xl text-lg leading-8 text-pretty text-muted [animation-delay:0.8s]">
-              MetaMate runs a live, personalised product demo the moment a
-              prospect asks, and brings the right person from your team into the
-              same call when a question needs a human.
-            </p>
+              <p className="mm-rise mt-4 max-w-3xl text-lg leading-7 text-pretty text-muted [animation-delay:0.8s]">
+                MetaMate runs a live, personalised product demo the moment a
+                prospect asks, and brings the right person from your team into
+                the same call when a question needs a human.
+              </p>
 
-            <div className="mm-rise mt-8 flex flex-col gap-3 sm:flex-row [animation-delay:0.95s]">
-              <ButtonLink href="/demo/new" size="lg">
-                Start a demo
-              </ButtonLink>
-              <ButtonLink href="#how" variant="secondary" size="lg">
-                See how it works
-              </ButtonLink>
+              <div className="mm-rise mt-7 flex flex-col gap-3 sm:flex-row [animation-delay:0.95s]">
+                <ButtonLink href="/demo/new" size="lg">
+                  Start a demo
+                </ButtonLink>
+                <ButtonLink href="#how" variant="secondary" size="lg">
+                  See how it works
+                </ButtonLink>
+              </div>
             </div>
 
             <DemoPreview />
@@ -146,7 +150,7 @@ function DemoPreview() {
   // A miniature of the live demo page: soft gradient room, the product in a rounded window,
   // plain captions at the bottom, mic and keyboard in the corner, the expert's card on the right.
   return (
-    <div className="relative mt-16 w-full max-w-5xl text-left">
+    <div className="relative mt-4 w-full max-w-5xl text-left">
       <div className="absolute -inset-x-10 -top-10 -bottom-6 rounded-[40px] bg-[radial-gradient(50%_60%_at_20%_30%,rgb(30_196_242/0.22),transparent_70%),radial-gradient(50%_60%_at_85%_40%,rgb(166_62_224/0.2),transparent_70%)] blur-2xl" />
 
       <div className="bg-aurora relative h-[440px] overflow-hidden rounded-2xl border border-line shadow-panel sm:h-[500px]">
