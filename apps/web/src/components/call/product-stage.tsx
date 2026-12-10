@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { CursorIcon } from "./icons";
 
@@ -55,18 +55,33 @@ export function ProductStage({
   video?: MediaStream | null;
 }) {
   const live = frame !== undefined || video !== undefined;
+  // The window takes the shape of the agent's browser (16:9 by default), learnt from the video itself.
+  const [ratio, setRatio] = useState(DEFAULT_RATIO);
   return (
-    <div className="relative h-full w-full overflow-hidden bg-canvas">
+    <div className={cn("relative h-full w-full overflow-hidden", live ? "bg-aurora" : "bg-canvas")}>
       {live ? (
-        // The agent's real browser. It paints its own cursor and highlights what it points at.
-        video ? (
-          <LiveVideo stream={video} />
-        ) : (
-          frame && (
-          // eslint-disable-next-line @next/next/no-img-element -- a live video frame, not a static asset
-          <img src={`data:image/jpeg;base64,${frame}`} alt="MetaMate's screen" className="h-full w-full bg-surface-2 object-contain" />
-          )
-        )
+        // The agent's real browser in a rounded window, as big as the screen allows; the ask bar floats over it.
+        // It paints its own cursor and highlights what it points at.
+        <div className="absolute inset-3 flex items-center justify-center [container-type:size] sm:inset-4">
+          <div
+            className="overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-panel"
+            style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}
+          >
+            {video ? (
+              <LiveVideo stream={video} onRatio={setRatio} />
+            ) : (
+              frame && (
+                // eslint-disable-next-line @next/next/no-img-element -- a live video frame, not a static asset
+                <img
+                  src={`data:image/jpeg;base64,${frame}`}
+                  alt="MetaMate's screen"
+                  className="h-full w-full object-contain"
+                  onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || DEFAULT_RATIO)}
+                />
+              )
+            )}
+          </div>
+        </div>
       ) : (
         <SpotlightOn.Provider value={spotlight}>
           {page === "login" ? <LoginScreen /> : <AppScreen page={page} />}
@@ -86,8 +101,10 @@ export function ProductStage({
   );
 }
 
+const DEFAULT_RATIO = 16 / 9;
+
 /** MetaMate's screen share from LiveKit. */
-function LiveVideo({ stream }: { stream: MediaStream }) {
+function LiveVideo({ stream, onRatio }: { stream: MediaStream; onRatio: (ratio: number) => void }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -105,7 +122,9 @@ function LiveVideo({ stream }: { stream: MediaStream }) {
       playsInline
       muted
       aria-label="MetaMate's screen"
-      className="h-full w-full bg-surface-2 object-contain"
+      onLoadedMetadata={(e) => e.currentTarget.videoHeight && onRatio(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
+      onResize={(e) => e.currentTarget.videoHeight && onRatio(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
+      className="h-full w-full object-contain"
     />
   );
 }

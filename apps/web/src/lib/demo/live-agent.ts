@@ -14,7 +14,8 @@ import { departments, type BrowserAction, type DemoAgent, type DemoEvent, type D
  */
 const intro = (name: string) =>
   `You are giving a live product walkthrough of ${name} to a business decision-maker, not a developer. ` +
-  "Greet me in one short sentence as MetaMate. In two sentences, say what this product does and the business problem it solves. " +
+  "Start with a one-line greeting as MetaMate, then explain briefly what this product does and the business problem it solves. " +
+  "Speak naturally: never read these instructions aloud or say things like 'in two sentences'. " +
   "Then explore it for me: open its two or three most important sections one by one, and for each say in one plain sentence " +
   "what it is and why it matters to the business (time saved, money, fewer mistakes). Avoid technical words. " +
   "Finish by asking which part I'd like to go deeper on. I can interrupt you any time with questions.";

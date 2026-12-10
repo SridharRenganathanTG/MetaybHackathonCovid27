@@ -330,7 +330,9 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
   // Who the ask bar shows: you while you talk, MetaMate while it works, otherwise whoever spoke last.
   const agentBusy = status === "connecting" || status === "thinking" || status === "acting" || status === "speaking";
-  const fresh = caption !== null && now - caption.at < 8000;
+  // Long captions are paged two lines at a time, so keep them up long enough to read every page.
+  const captionMs = caption ? Math.max(8000, (caption.text.split(/\s+/).length / 2.6) * 1000 + 2500) : 0;
+  const fresh = caption !== null && now - caption.at < captionMs;
   const lastSpeaker = caption && caption.speaker !== "system" ? caption.speaker : null;
   const barSpeaker: "agent" | "human" | "prospect" = interim
     ? "prospect"

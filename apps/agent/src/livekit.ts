@@ -7,10 +7,11 @@ import {
 import jpeg from 'jpeg-js';
 import { z } from 'zod';
 import { watchScreen } from './screencast.ts';
+import { VIEWPORT } from './viewport.ts';
 
 const CHAT_TOPIC = 'lk.chat';
-const WIDTH = 1280;
-const HEIGHT = 800;
+const WIDTH = VIEWPORT.width;
+const HEIGHT = VIEWPORT.height;
 // Screencast only sends frames when the page changes; resend the last one so late joiners see something.
 const KEEPALIVE_MS = 1000;
 const WEB_URL = process.env.WEB_URL ?? 'http://localhost:3000';
