@@ -8,6 +8,17 @@ import { joinCall } from './livekit.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+
+// Diagnostics: everything (Deepgram sockets, TTS, LLM calls, LiveKit frames) shares this one thread.
+// If it stalls, the agent looks frozen and deaf, so log any 5s window whose worst stall tops 100ms.
+const loopDelay = monitorEventLoopDelay({ resolution: 10 });
+loopDelay.enable();
+setInterval(() => {
+	const maxMs = Math.round(loopDelay.max / 1e6);
+	if (maxMs > 100) log('server', 'perf.loop_lag', { maxMs, p99Ms: Math.round(loopDelay.percentile(99) / 1e6), meanMs: Math.round(loopDelay.mean / 1e6), sessions: sessions.size });
+	loopDelay.reset();
+}, 5000).unref();
 
 // shortcut: sessions live in memory on this machine (one headed browser each); move to a worker registry if we scale past one box.
 const sessions = new Map<string, DemoSession>();
@@ -43,7 +54,7 @@ app.post('/sessions', async (req, res) => {
 	sessions.set(session.id, session);
 	if (body.data.room) {
 		try {
-			session.call = await joinCall(body.data.room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from));
+			session.call = await joinCall(session.id, body.data.room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from));
 			log(session.id, 'call.joined', { room: body.data.room });
 		} catch (err) {
 			log(session.id, 'call.join_failed', { room: body.data.room, ...errInfo(err) });
