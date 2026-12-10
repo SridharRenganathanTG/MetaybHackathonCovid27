@@ -15,7 +15,7 @@ type Rule = {
 
 const rules: Rule[] = [
   {
-    match: /(pric|discount|contract|enterprise|sap|integrat|residency|security review)/i,
+    match: /(pric|discount|contract|enterprise|sap|integrat|residency|security review|talk to|expert|a person|human|someone)/i,
     reply: "That's a great question for our team. Let me bring in a colleague who can answer it properly.",
     handoff: { department: "sales", reason: "Custom commercial terms need approval from sales" },
   },
@@ -102,7 +102,11 @@ export class MockDemoAgent implements DemoAgent {
         return;
       }
       this.handoffPending = true;
-      this.at(1000, { type: "agent.message", text: rule.reply });
+      const askedForPerson = /(talk to|expert|a person|human|someone)/i.test(text);
+      this.at(1000, {
+        type: "agent.message",
+        text: askedForPerson ? "Of course. I'm bringing in an expert from our team right now." : rule.reply,
+      });
       this.at(1600, { type: "handoff.requested", ...rule.handoff, question: text });
       this.at(7000, { type: "human.joined", name: "Priya", role: "Sales" });
       this.at(7400, {

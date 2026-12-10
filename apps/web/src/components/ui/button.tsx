@@ -16,7 +16,7 @@ const variants: Record<Variant, string> = {
   ghost: "text-muted hover:bg-surface-2 hover:text-fg",
   danger: "bg-danger/90 text-white hover:bg-danger",
   // For the human teammate's actions (join page)
-  human: "bg-human text-canvas shadow-[0_8px_24px_-8px_rgb(167_139_250_/_0.6)] hover:brightness-110",
+  human: "bg-human text-canvas shadow-[0_8px_24px_-8px_rgb(255_143_107_/_0.55)] hover:brightness-110",
 };
 
 const sizes: Record<Size, string> = {
