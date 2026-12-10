@@ -367,7 +367,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           showChrome ? "opacity-100" : "pointer-events-none -translate-y-2 opacity-0",
         )}
       >
-        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-surface/80 py-1.5 pr-3 pl-1.5 shadow-panel backdrop-blur-xl">
+        <div className="flex items-center gap-2 rounded-full border border-line bg-canvas/85 py-1.5 pr-3 pl-1.5 shadow-panel backdrop-blur-xl">
           <LogoMark className="size-6" />
           <span className="text-sm font-semibold">{productName} demo</span>
           {ended ? (
@@ -390,7 +390,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 rounded-full border border-white/10 bg-surface/80 p-1 shadow-panel backdrop-blur-xl">
+          <div className="flex items-center gap-1 rounded-full border border-line bg-canvas/85 p-1 shadow-panel backdrop-blur-xl">
             <IconButton
               title={captionsOn ? "Turn captions off" : "Turn captions on"}
               active={captionsOn}
@@ -438,7 +438,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       {/* Floating ask bar */}
       <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex flex-col items-center gap-2 px-6">
         {(errorText ?? (live ? null : speech.micError)) && (
-          <p className="pointer-events-auto rounded-full bg-surface/90 px-3 py-1 text-xs text-warning backdrop-blur">
+          <p className="pointer-events-auto rounded-full border border-warning/30 bg-canvas/95 px-3 py-1 text-xs text-warning shadow-panel backdrop-blur">
             {errorText ?? speech.micError}
           </p>
         )}
@@ -477,7 +477,7 @@ function StartGate({
   const [withMic, setWithMic] = useState(true);
 
   return (
-    <div className="bg-hero-glow relative flex h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center">
+    <div className="bg-aurora relative flex h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center">
       <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(60%_50%_at_50%_45%,black,transparent)]" />
 
       <div className="relative">

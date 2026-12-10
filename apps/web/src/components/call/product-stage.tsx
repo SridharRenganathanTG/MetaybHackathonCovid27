@@ -28,7 +28,7 @@ function Spot({ children, className }: { children: ReactNode; className?: string
     <div
       className={cn(
         "relative rounded-xl transition-[box-shadow] duration-700",
-        on && "z-10 shadow-[0_0_0_2px_var(--color-brand),0_0_40px_4px_rgb(110_90_240/0.4),0_0_0_9999px_rgb(4_5_12/0.62)]",
+        on && "z-10 shadow-[0_0_0_2px_var(--color-brand),0_0_40px_4px_rgb(90_108_242/0.35),0_0_0_9999px_rgb(20_20_60/0.16)]",
         className,
       )}
     >
@@ -58,7 +58,7 @@ export function ProductStage({
         // The agent's real browser. It paints its own cursor and highlights what it points at.
         frame && (
           // eslint-disable-next-line @next/next/no-img-element -- a live video frame, not a static asset
-          <img src={`data:image/jpeg;base64,${frame}`} alt="MetaMate's screen" className="h-full w-full bg-black object-contain" />
+          <img src={`data:image/jpeg;base64,${frame}`} alt="MetaMate's screen" className="h-full w-full bg-surface-2 object-contain" />
         )
       ) : (
         <SpotlightOn.Provider value={spotlight}>
@@ -70,7 +70,7 @@ export function ProductStage({
 
       {/* What MetaMate is doing right now */}
       {actionLabel && (
-        <div className="absolute top-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-brand/40 bg-surface/90 px-3.5 py-1.5 text-sm text-brand-light shadow-glow backdrop-blur">
+        <div className="absolute top-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-brand/30 bg-canvas/95 px-3.5 py-1.5 text-sm text-brand-light shadow-glow backdrop-blur">
           <span className="size-3.5 animate-spin rounded-full border-2 border-brand/30 border-t-brand" />
           {actionLabel}…
         </div>

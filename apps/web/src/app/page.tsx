@@ -23,7 +23,7 @@ const steps = [
 
 export default function Home() {
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="bg-aurora flex flex-1 flex-col">
       <header className="sticky top-0 z-20 border-b border-line/70 bg-canvas/80 backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6">
           <Logo />
@@ -108,7 +108,7 @@ function CallPreview() {
   return (
     <div className="relative mt-16 w-full max-w-4xl text-left">
       <div className="absolute -inset-x-8 -top-8 bottom-0 rounded-[28px] bg-brand/10 blur-3xl" />
-      <Card className="relative overflow-hidden bg-surface/90 shadow-panel">
+      <Card className="relative overflow-hidden bg-canvas shadow-panel">
         {/* Window bar */}
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <div className="flex items-center gap-2">
@@ -162,7 +162,7 @@ function CallPreview() {
               <span className="text-xs text-brand-light">Speaking…</span>
             </div>
             <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-human/40 bg-human-soft p-4">
-              <div className="flex size-12 items-center justify-center rounded-full bg-human/20 text-sm font-semibold text-human">
+              <div className="flex size-12 items-center justify-center rounded-full bg-human-soft text-sm font-semibold text-human">
                 PR
               </div>
               <span className="text-sm font-medium">Priya · Sales</span>
