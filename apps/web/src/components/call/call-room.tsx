@@ -1,0 +1,463 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { LogoMark } from "@/components/brand/logo";
+import { Badge } from "@/components/ui/badge";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useSpeech } from "@/hooks/use-speech";
+import { cn } from "@/lib/cn";
+import { createDemoAgent } from "@/lib/demo/mock-agent";
+import type { AgentStatus, DemoAgent, DemoEvent, Handoff, Speaker, TranscriptLine } from "@/lib/demo/types";
+import { AgendaRail } from "./agenda-rail";
+import { AskBar } from "./agent-dock";
+import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
+import { chapters, ProductStage } from "./product-stage";
+import { TeammateCard } from "./teammate-card";
+
+type Caption = { speaker: Speaker; name: string; text: string; at: number };
+
+const CONTROLS_HIDE_MS = 3000;
+const SPOTLIGHT_MS = 3500;
+
+export function CallRoom({ sessionId }: { sessionId: string }) {
+  const [started, setStarted] = useState(false);
+  const [status, setStatus] = useState<AgentStatus>("connecting");
+  const [lines, setLines] = useState<TranscriptLine[]>([]);
+  const [page, setPage] = useState("login");
+  const [visited, setVisited] = useState<string[]>([]);
+  const [actionLabel, setActionLabel] = useState<string | null>(null);
+  const [handoff, setHandoff] = useState<Handoff | null>(null);
+  const [joinedAt, setJoinedAt] = useState<number | null>(null);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [captionsOn, setCaptionsOn] = useState(true);
+  const [caption, setCaption] = useState<Caption | null>(null);
+  const [ready, setReady] = useState(false);
+  const [spotlight, setSpotlight] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [startedAt, setStartedAt] = useState(0);
+  const [now, setNow] = useState(0);
+
+  const agentRef = useRef<DemoAgent | null>(null);
+  const lineId = useRef(0);
+  const speechQueue = useRef<Promise<void>>(Promise.resolve());
+  const voiceOnRef = useRef(voiceOn);
+  const sendRef = useRef<(text: string) => void>(() => {});
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const ended = status === "ended";
+
+  const speech = useSpeech({ onFinal: (text) => sendRef.current(text) });
+  const { speak, stopSpeaking } = speech;
+
+  // Full history is kept for the call report; the screen only shows captions.
+  const addLine = useCallback((speaker: Speaker, name: string, text: string) => {
+    const id = ++lineId.current;
+    setLines((prev) => [...prev, { id, speaker, name, text, at: Date.now() }]);
+  }, []);
+
+  const showCaption = useCallback((speaker: Speaker, name: string, text: string) => {
+    setCaption({ speaker, name, text, at: Date.now() });
+  }, []);
+
+  /** Speak agent lines one after another; captions follow the voice one sentence at a time. */
+  const enqueueSpeech = useCallback(
+    (text: string) => {
+      speechQueue.current = speechQueue.current.then(async () => {
+        if (!voiceOnRef.current) return;
+        setStatus((s) => (s === "ended" ? s : "speaking"));
+        await speak(text, (part) => showCaption("agent", "MetaMate", part));
+        setStatus((s) => (s === "speaking" ? "idle" : s));
+      });
+    },
+    [speak, showCaption],
+  );
+
+  const flashSpotlight = useCallback(() => {
+    if (spotTimer.current) clearTimeout(spotTimer.current);
+    setSpotlight(true);
+    spotTimer.current = setTimeout(() => setSpotlight(false), SPOTLIGHT_MS);
+  }, []);
+
+  // Connect to the agent once the prospect presses Start.
+  useEffect(() => {
+    if (!started) return;
+    const agent = createDemoAgent(sessionId);
+    agentRef.current = agent;
+
+    const onEvent = (e: DemoEvent) => {
+      switch (e.type) {
+        case "agent.thinking":
+          setStatus("thinking");
+          break;
+        case "agent.action":
+          setStatus("acting");
+          setReady(true);
+          setActionLabel(e.label);
+          if (e.action.type === "navigate") {
+            const target = e.action.target;
+            setPage(target);
+            if (target !== "login") setVisited((v) => (v.includes(target) ? v : [...v, target]));
+          }
+          break;
+        case "topic.shown":
+          flashSpotlight();
+          break;
+        case "agent.message":
+          setActionLabel(null);
+          setStatus("idle");
+          addLine("agent", "MetaMate", e.text);
+          if (voiceOnRef.current) enqueueSpeech(e.text);
+          else showCaption("agent", "MetaMate", e.text);
+          break;
+        case "handoff.requested":
+          setHandoff({ status: "requested", department: e.department, reason: e.reason, question: e.question });
+          addLine("system", "", `Bringing in ${e.department}`);
+          break;
+        case "human.joined":
+          setHandoff((h) => (h ? { ...h, status: "joined", name: e.name, role: e.role } : h));
+          setJoinedAt(Date.now());
+          addLine("system", "", `${e.name} (${e.role}) joined`);
+          break;
+        case "human.message":
+          addLine("human", e.name, e.text);
+          showCaption("human", e.name, e.text);
+          break;
+        case "session.ended":
+          setActionLabel(null);
+          setStatus("ended");
+          break;
+      }
+    };
+
+    const disconnect = agent.connect(onEvent);
+    return () => {
+      disconnect();
+      agentRef.current = null;
+    };
+  }, [started, sessionId, addLine, enqueueSpeech, showCaption, flashSpotlight]);
+
+  const send = useCallback(
+    (text: string) => {
+      if (ended || !agentRef.current) return;
+      stopSpeaking(); // the prospect interrupted, so stop talking
+      addLine("prospect", "You", text);
+      showCaption("prospect", "You", text);
+      agentRef.current.ask(text);
+    },
+    [ended, addLine, showCaption, stopSpeaking],
+  );
+
+  useEffect(() => {
+    sendRef.current = send;
+  }, [send]);
+
+  useEffect(() => {
+    voiceOnRef.current = voiceOn;
+    if (!voiceOn) stopSpeaking();
+  }, [voiceOn, stopSpeaking]);
+
+  // Call timer
+  useEffect(() => {
+    if (!started || ended) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [started, ended]);
+
+  // Track real full screen (the prospect can leave it with Esc)
+  useEffect(() => {
+    const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  // Controls fade out when the mouse is still, like a video player
+  const wakeControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setControlsVisible(false), CONTROLS_HIDE_MS);
+  }, []);
+
+  useEffect(() => {
+    if (!started) return;
+    wakeControls();
+    return () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+      if (spotTimer.current) clearTimeout(spotTimer.current);
+    };
+  }, [started, wakeControls]);
+
+  function start(withMic: boolean) {
+    // Must run inside the click: browsers only allow full screen and speech after a user gesture.
+    void document.documentElement.requestFullscreen?.().catch(() => {});
+    if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    const t = Date.now();
+    setStartedAt(t);
+    setNow(t);
+    setStarted(true);
+    if (withMic) speech.startListening();
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+
+  function endCall() {
+    stopSpeaking();
+    speech.stopListening();
+    if (document.fullscreenElement) void document.exitFullscreen();
+    agentRef.current?.end();
+  }
+
+  if (!started) return <StartGate onStart={start} micSupported={speech.sttSupported} />;
+
+  const statusText =
+    status === "connecting"
+      ? "Connecting"
+      : status === "thinking"
+        ? "Thinking…"
+        : status === "acting"
+          ? `${actionLabel ?? "Working"}…`
+          : status === "speaking"
+            ? "Speaking"
+            : status === "ended"
+              ? "Call ended"
+              : speech.listening
+                ? "Listening"
+                : "Ready";
+
+  // Who the ask bar shows: you while you talk, MetaMate while it works, otherwise whoever spoke last.
+  const agentBusy = status === "connecting" || status === "thinking" || status === "acting" || status === "speaking";
+  const fresh = caption !== null && now - caption.at < 8000;
+  const lastSpeaker = caption && caption.speaker !== "system" ? caption.speaker : null;
+  const barSpeaker: "agent" | "human" | "prospect" = speech.interim
+    ? "prospect"
+    : !agentBusy && fresh && lastSpeaker
+      ? lastSpeaker
+      : "agent";
+  const barName =
+    barSpeaker === "prospect" ? "You" : barSpeaker === "human" ? `${handoff?.name ?? "Teammate"} · ${handoff?.role ?? ""}` : "MetaMate";
+  const barStatus = barSpeaker === "agent" ? statusText : barSpeaker === "human" ? "Speaking" : speech.interim ? "Speaking" : "Asked";
+  const barActive = barSpeaker === "agent" ? status === "speaking" : barSpeaker === "prospect" ? Boolean(speech.interim) : fresh;
+  const barCaption = !captionsOn
+    ? null
+    : speech.interim
+      ? `${speech.interim}…`
+      : caption && caption.speaker === barSpeaker && (fresh || status === "speaking")
+        ? caption.text
+        : null;
+
+  const showChrome = controlsVisible || !ready || ended;
+  const cardCompact = joinedAt !== null && now - joinedAt > 6000;
+
+  return (
+    <div
+      className={cn("relative h-dvh w-full overflow-hidden bg-canvas", !showChrome && "cursor-none")}
+      onMouseMove={wakeControls}
+      onTouchStart={wakeControls}
+    >
+      {/* The product, edge to edge */}
+      <ProductStage page={page} actionLabel={actionLabel} ready={ready} spotlight={spotlight} />
+
+      {/* Top controls: fade in on mouse move */}
+      <div
+        className={cn(
+          "absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-4 bg-gradient-to-b from-canvas/90 via-canvas/40 to-transparent p-4 pb-10 transition duration-300",
+          showChrome ? "opacity-100" : "pointer-events-none -translate-y-2 opacity-0",
+        )}
+      >
+        <div className="flex items-center gap-2 rounded-full border border-white/10 bg-surface/80 py-1.5 pr-3 pl-1.5 shadow-panel backdrop-blur-xl">
+          <LogoMark className="size-6" />
+          <span className="text-sm font-semibold">StockPilot demo</span>
+          {ended ? (
+            <Badge>Ended</Badge>
+          ) : (
+            <Badge tone="danger" dot pulse>
+              {formatDuration(now - startedAt)}
+            </Badge>
+          )}
+        </div>
+
+        <div className="hidden lg:block">
+          <AgendaRail
+            chapters={chapters}
+            current={page}
+            visited={visited}
+            disabled={ended || !ready}
+            onPick={(c) => send(`Show me ${c.label}`)}
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 rounded-full border border-white/10 bg-surface/80 p-1 shadow-panel backdrop-blur-xl">
+            <IconButton
+              title={captionsOn ? "Turn captions off" : "Turn captions on"}
+              active={captionsOn}
+              onClick={() => setCaptionsOn((c) => !c)}
+            >
+              <span className="rounded-[4px] border-[1.5px] border-current px-0.5 text-[10px] leading-none font-bold">CC</span>
+            </IconButton>
+            <IconButton
+              title={voiceOn ? "Mute MetaMate's voice" : "Unmute MetaMate's voice"}
+              active={voiceOn}
+              onClick={() => setVoiceOn((v) => !v)}
+            >
+              <SpeakerIcon off={!voiceOn} className="size-[18px]" />
+            </IconButton>
+            <IconButton title={fullscreen ? "Exit full screen" : "Full screen"} active={fullscreen} onClick={toggleFullscreen}>
+              <ExpandIcon className="size-[18px]" />
+            </IconButton>
+          </div>
+
+          <Button
+            variant="human"
+            className="h-10 rounded-full"
+            disabled={ended || handoff !== null}
+            onClick={() => send("I'd like to talk to an expert from your team.")}
+            title="Bring a real person from the team into this call, now"
+          >
+            <PeopleIcon className="size-[18px]" />
+            {handoff?.status === "joined" ? `${handoff.name} is here` : handoff ? "Joining…" : "Bring in an expert"}
+          </Button>
+
+          <Button variant="danger" className="h-10 rounded-full" onClick={endCall} disabled={ended}>
+            <PhoneDownIcon className="size-[18px]" />
+            End
+          </Button>
+        </div>
+      </div>
+
+      {/* Teammate joining */}
+      {handoff && (
+        <div className="absolute top-20 right-4 z-30">
+          <TeammateCard handoff={handoff} compact={cardCompact} />
+        </div>
+      )}
+
+      {/* Floating ask bar */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex flex-col items-center gap-2 px-6">
+        {speech.micError && (
+          <p className="pointer-events-auto rounded-full bg-surface/90 px-3 py-1 text-xs text-warning backdrop-blur">
+            {speech.micError}
+          </p>
+        )}
+        <div className="pointer-events-auto flex w-full justify-center">
+          <AskBar
+            speakerName={barName}
+            speakerTone={barSpeaker}
+            statusText={barStatus}
+            active={barActive}
+            caption={barCaption}
+            handoff={handoff}
+            listening={speech.listening}
+            sttSupported={speech.sttSupported}
+            onToggleMic={speech.listening ? speech.stopListening : speech.startListening}
+            onSend={send}
+            disabled={ended}
+          />
+        </div>
+      </div>
+
+      {ended && <EndedOverlay sessionId={sessionId} lines={lines.length} />}
+    </div>
+  );
+}
+
+/** First screen: one click starts the demo in full screen (browsers need a click for full screen and sound). */
+function StartGate({ onStart, micSupported }: { onStart: (withMic: boolean) => void; micSupported: boolean }) {
+  const [withMic, setWithMic] = useState(true);
+
+  return (
+    <div className="bg-hero-glow relative flex h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center">
+      <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(60%_50%_at_50%_45%,black,transparent)]" />
+
+      <div className="relative">
+        <span className="absolute -inset-8 animate-ping rounded-full bg-brand/10 [animation-duration:2.4s]" />
+        <span className="absolute -inset-10 rounded-full bg-brand/20 blur-3xl" />
+        <LogoMark className="relative size-28" />
+      </div>
+
+      <h1 className="relative mt-10 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+        Your live demo of <span className="text-gradient">StockPilot</span> is ready
+      </h1>
+      <p className="relative mt-4 max-w-xl text-lg text-pretty text-muted">
+        MetaMate will walk you through the real product. Ask anything as you go, and bring in a person from the team
+        whenever you want.
+      </p>
+
+      <Button size="lg" className="relative mt-10 h-14 rounded-full px-10 text-lg" onClick={() => onStart(withMic && micSupported)}>
+        Start demo
+      </Button>
+
+      <label className="relative mt-5 flex cursor-pointer items-center gap-2 text-sm text-muted">
+        <input
+          type="checkbox"
+          checked={withMic && micSupported}
+          disabled={!micSupported}
+          onChange={(e) => setWithMic(e.target.checked)}
+          className="size-4 accent-[var(--color-brand)]"
+        />
+        {micSupported ? "Talk with my microphone" : "Voice needs Chrome. You can type your questions."}
+      </label>
+
+      <p className="relative mt-10 text-xs text-subtle">Opens in full screen · Turn your sound on · Press Esc to leave full screen</p>
+    </div>
+  );
+}
+
+function IconButton({
+  title,
+  active,
+  onClick,
+  children,
+}: {
+  title: string;
+  active?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      className={cn(
+        "flex size-8 cursor-pointer items-center justify-center rounded-full transition",
+        active ? "bg-surface-3 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function EndedOverlay({ sessionId, lines }: { sessionId: string; lines: number }) {
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-canvas/80 p-6 backdrop-blur-sm">
+      <Card className="w-full max-w-sm p-6 text-center shadow-panel">
+        <div className="bg-brand-gradient mx-auto size-12 rounded-full shadow-glow" />
+        <h2 className="mt-4 text-xl font-semibold">Thanks for joining</h2>
+        <p className="mt-2 text-sm text-muted">
+          MetaMate is putting together the report for this call{lines > 0 ? ` (${lines} moments captured)` : ""}.
+        </p>
+        <div className="mt-6 flex flex-col gap-2">
+          <ButtonLink href={`/analytics/${sessionId}`}>View report</ButtonLink>
+          <ButtonLink href="/" variant="ghost">
+            Back to home
+          </ButtonLink>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function formatDuration(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = String(Math.floor(total / 60)).padStart(2, "0");
+  const s = String(total % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
