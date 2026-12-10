@@ -11,7 +11,8 @@
     "redteam": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/redteam.ts",
     "voice-smoke": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/voice-smoke.ts",
     "test": "node --test src/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "call-sim": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/call-sim.ts"
   },
   "dependencies": {
     "@livekit/rtc-node": "^1.2.4",
