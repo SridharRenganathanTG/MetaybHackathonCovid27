@@ -27,3 +27,6 @@ test-results/
 # Operating system
 .DS_Store
 Thumbs.db
+# Agent run files
+logs/
+.playwright-mcp/

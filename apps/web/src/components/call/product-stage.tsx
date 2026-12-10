@@ -42,17 +42,29 @@ export function ProductStage({
   actionLabel,
   ready,
   spotlight,
+  frame,
 }: {
   page: string;
   actionLabel: string | null;
   ready: boolean;
   spotlight: boolean;
+  /** Live agent: latest picture of its browser (base64 JPEG). undefined = mock mode. */
+  frame?: string | null;
 }) {
+  const live = frame !== undefined;
   return (
     <div className="relative h-full w-full overflow-hidden bg-canvas">
-      <SpotlightOn.Provider value={spotlight}>
-        {page === "login" ? <LoginScreen /> : <AppScreen page={page} />}
-      </SpotlightOn.Provider>
+      {live ? (
+        // The agent's real browser. It paints its own cursor and highlights what it points at.
+        frame && (
+          // eslint-disable-next-line @next/next/no-img-element -- a live video frame, not a static asset
+          <img src={`data:image/jpeg;base64,${frame}`} alt="MetaMate's screen" className="h-full w-full bg-black object-contain" />
+        )
+      ) : (
+        <SpotlightOn.Provider value={spotlight}>
+          {page === "login" ? <LoginScreen /> : <AppScreen page={page} />}
+        </SpotlightOn.Provider>
+      )}
 
       {!ready && <Preparing />}
 
