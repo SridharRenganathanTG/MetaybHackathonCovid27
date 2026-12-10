@@ -1,8 +1,13 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { apiErrorHandler } from "./middleware/error-handler.js";
+import { createDiscoveryModule, loadDiscoveryConfig } from "./modules/discovery/index.js";
 
 const app = express();
+
+/** Browser discovery engine (Phase 1). Starts lazily on first request. */
+export const discoveryModule = createDiscoveryModule(loadDiscoveryConfig());
 
 app.use(helmet());
 
@@ -21,5 +26,9 @@ app.get("/api/v1/health", (_req, res) => {
     status: "healthy"
   });
 });
+
+app.use("/api/v1/discovery", discoveryModule.router);
+
+app.use(apiErrorHandler);
 
 export default app;
