@@ -12,7 +12,7 @@ WebSocket) is also what a video call can share. Set `BROWSER_HEADLESS=false` to 
 ```bash
 npm install
 cp .env.example .env    # LLM_* (see MODELS.md for the pick and fallbacks) and DEEPGRAM_API_KEY
-npm start               # http://localhost:4000: agent console (chat sidebar plus a live view of the agent's browser)
+npm start               # http://localhost:4100: agent console (chat sidebar plus a live view of the agent's browser)
 ```
 Needs Node 23.6+ (it runs the TypeScript directly) and Google Chrome. For voice, use Chrome with a headset.
 

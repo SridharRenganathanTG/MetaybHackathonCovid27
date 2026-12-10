@@ -96,12 +96,6 @@
     linear-gradient(180deg, #ffffff 0%, #f6f7fe 100%);
 }
 
-/* A thin logo-gradient line, e.g. along the top of a card */
-@utility border-gradient-top {
-  border-top: 3px solid transparent;
-  border-image: linear-gradient(90deg, #1ec4f2, #5a6cf2, #a63ee0) 1;
-}
-
 /* Faint grid behind hero sections */
 @utility bg-grid {
   background-image:
