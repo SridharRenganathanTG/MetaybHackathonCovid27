@@ -1,15 +1,16 @@
 // Puts the agent into a LiveKit call: its browser goes out as a screen share, and the call chat
 // (topic 'lk.chat', what @livekit/components-react uses) becomes the way to tell it what to do.
 import {
-	LocalVideoTrack, Room, RoomEvent, TrackPublishOptions, TrackSource,
+	LocalVideoTrack, Room, TrackPublishOptions, TrackSource,
 	VideoBufferType, VideoFrame, VideoSource,
 } from '@livekit/rtc-node';
 import jpeg from 'jpeg-js';
-import type { BrowserContext, CDPSession, Page } from 'playwright-core';
 import { z } from 'zod';
-import { VIEWPORT } from './browser.ts';
+import { watchScreen } from './screencast.ts';
 
 const CHAT_TOPIC = 'lk.chat';
+const WIDTH = 1280;
+const HEIGHT = 800;
 // Screencast only sends frames when the page changes; resend the last one so late joiners see something.
 const KEEPALIVE_MS = 1000;
 const WEB_URL = process.env.WEB_URL ?? 'http://localhost:3000';
@@ -17,7 +18,7 @@ const TokenResponse = z.object({ token: z.string().min(1), serverUrl: z.url() })
 
 export type OnChat = (text: string, from: string) => void;
 
-export async function joinCall(roomName: string, context: BrowserContext, onChat: OnChat) {
+export async function joinCall(roomName: string, cdpPort: () => number | undefined, onChat: OnChat) {
 	// Same token endpoint the web app uses, so the agent needs no LiveKit secrets of its own.
 	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`);
 	const body = TokenResponse.safeParse(await res.json().catch(() => null));
@@ -26,7 +27,7 @@ export async function joinCall(roomName: string, context: BrowserContext, onChat
 	const room = new Room();
 	await room.connect(body.data.serverUrl, body.data.token, { autoSubscribe: false, dynacast: true });
 
-	const source = new VideoSource(VIEWPORT.width, VIEWPORT.height);
+	const source = new VideoSource(WIDTH, HEIGHT);
 	const track = LocalVideoTrack.createVideoTrack('metamate-browser', source);
 	await room.localParticipant!.publishTrack(track, new TrackPublishOptions({ source: TrackSource.SOURCE_SCREENSHARE }));
 
@@ -36,24 +37,10 @@ export async function joinCall(roomName: string, context: BrowserContext, onChat
 		source.captureFrame(frame, BigInt(Date.now() * 1000));
 	};
 	const keepalive = setInterval(() => last && push(last), KEEPALIVE_MS);
-
-	// Follow whichever page is newest (the agent has no tab tools, so normally there is just one).
-	let cdp: CDPSession | undefined;
-	const capture = async (page: Page) => {
-		await cdp?.detach().catch(() => {});
-		cdp = await context.newCDPSession(page);
-		const session = cdp;
-		session.on('Page.screencastFrame', ({ data, sessionId }) => {
-			session.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
-			const img = jpeg.decode(Buffer.from(data, 'base64'), { useTArray: true, formatAsRGBA: true });
-			push(new VideoFrame(img.data, img.width, img.height, VideoBufferType.RGBA));
-		});
-		await session.send('Page.startScreencast', { format: 'jpeg', quality: 80, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height });
-	};
-	const onPage = (page: Page) => void capture(page).catch(() => {});
-	context.on('page', onPage);
-	const current = context.pages().at(-1);
-	if (current) await capture(current);
+	const stopScreen = watchScreen(cdpPort, (data) => {
+		const img = jpeg.decode(Buffer.from(data, 'base64'), { useTArray: true, formatAsRGBA: true });
+		push(new VideoFrame(img.data, img.width, img.height, VideoBufferType.RGBA));
+	});
 
 	room.registerTextStreamHandler(CHAT_TOPIC, async (reader, { identity }) => {
 		const text = (await reader.readAll()).trim();
@@ -64,8 +51,7 @@ export async function joinCall(roomName: string, context: BrowserContext, onChat
 		say: (text: string) => room.localParticipant!.sendText(text, { topic: CHAT_TOPIC }).then(() => {}),
 		async close() {
 			clearInterval(keepalive);
-			context.off('page', onPage);
-			await cdp?.detach().catch(() => {});
+			stopScreen();
 			await source.close().catch(() => {});
 			await room.disconnect();
 		},

@@ -1,0 +1,62 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { allowedOrigins, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine } from './guards.ts';
+
+test('allowed origins: demo URL plus product map pages (absolute and relative)', () => {
+	const allowed = allowedOrigins('https://app.example.com/dash', {
+		pages: [{ url: '/inventory' }, { url: 'https://docs.example.com/x' }, { url: '::bad::' }, {}],
+	});
+	assert.deepEqual([...allowed].sort(), ['https://app.example.com', 'https://docs.example.com']);
+});
+
+test('offsite: other origins, other schemes and garbage are offsite', () => {
+	const allowed = new Set(['https://app.example.com']);
+	assert.equal(isOffsite('https://app.example.com/orders?x=1', allowed), false);
+	assert.equal(isOffsite('https://evil.example', allowed), true);
+	assert.equal(isOffsite('https://app.example.com.evil.io/', allowed), true);
+	assert.equal(isOffsite('http://app.example.com/', allowed), true); // scheme is part of the origin
+	assert.equal(isOffsite('javascript:alert(1)', allowed), true);
+	assert.equal(isOffsite('file:///etc/passwd', allowed), true);
+	assert.equal(isOffsite('not a url', allowed), true);
+});
+
+test('page URL is read from a Playwright MCP result', () => {
+	assert.equal(pageUrlIn('### Page\n- Page URL: https://a.b/c#/\n- Page Title: T'), 'https://a.b/c#/');
+	assert.equal(pageUrlIn('no page here'), undefined);
+});
+
+const snap = [
+	'- textbox "What needs to be done?" [ref=e8]',
+	'- checkbox "Toggle Todo" [ref=e21]',
+	'- button "Delete" [ref=e23]',
+	'- button "Buy now" [ref=e30]',
+	'- link "Sign out" [ref=e31]',
+	'- button "Clear completed" [ref=e32]',
+	'- link "Pricing" [ref=e33]',
+].join('\n');
+
+test('snapshot line lookup is exact per ref', () => {
+	assert.equal(snapshotLine(snap, 'e2'), undefined); // e2 must not match e21/e23
+	assert.equal(snapshotLine(snap, 'e23'), '- button "Delete" [ref=e23]');
+});
+
+test('risky: payment and logout are blocked, data changes need a yes, normal controls are neither', () => {
+	for (const ref of ['e30', 'e31']) assert.equal(riskyTarget({ target: ref }, snap)?.kind, 'blocked', ref);
+	for (const ref of ['e23', 'e32']) assert.equal(riskyTarget({ target: ref }, snap)?.kind, 'confirm', ref);
+	assert.equal(riskyTarget({ target: 'e23', element: 'Delete my account' }, snap)?.kind, 'blocked');
+	for (const ref of ['e8', 'e21', 'e33']) assert.equal(riskyTarget({ target: ref }, snap), undefined, ref);
+	// Typed text never counts: adding a todo called "Buy milk" or "Delete spam" is fine.
+	assert.equal(riskyTarget({ target: 'e8', text: 'Delete spam folder' }, snap), undefined);
+	// The model's own element description is checked too.
+	assert.ok(riskyTarget({ target: 'e21', element: 'Remove item button' }, snap));
+});
+
+test('refOf: bare refs pass through, echoed snapshot syntax is reduced', () => {
+	for (const t of ['e8', ' e8 ', '[ref=e8]', 'ref=e8', 'What needs to be done? [ref=e8]']) assert.equal(refOf(t), 'e8');
+	assert.equal(refOf('textbox'), 'textbox');
+});
+
+test('isYes: go-aheads count, refusals and hedges do not', () => {
+	for (const t of ['Yes', 'yes, go ahead.', 'Sure!', 'Okay do it', 'Go ahead and clear them', 'Yeah please']) assert.ok(isYes(t), t);
+	for (const t of ['No', 'Yes, but don\'t delete anything', 'Wait, what does that do?', 'Delete all my tasks', 'not now', 'okay wait']) assert.ok(!isYes(t), t);
+});

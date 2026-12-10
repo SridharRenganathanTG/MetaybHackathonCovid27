@@ -2,8 +2,11 @@ import express from 'express';
 import { z } from 'zod';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
 import { DemoSession } from './agent.ts';
 import { joinCall } from './livekit.ts';
+import { attachVoice } from './voice.ts';
+import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
 
 // shortcut: sessions live in memory on this machine (one headed browser each); move to a worker registry if we scale past one box.
@@ -40,7 +43,7 @@ app.post('/sessions', async (req, res) => {
 	sessions.set(session.id, session);
 	if (body.data.room) {
 		try {
-			session.call = await joinCall(body.data.room, session.context, (text, from) => void chatTurn(session, text, from));
+			session.call = await joinCall(body.data.room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from));
 			log(session.id, 'call.joined', { room: body.data.room });
 		} catch (err) {
 			log(session.id, 'call.join_failed', { room: body.data.room, ...errInfo(err) });
@@ -56,20 +59,20 @@ app.post('/sessions', async (req, res) => {
 async function chatTurn(session: DemoSession, text: string, from: string) {
 	const call = session.call!;
 	const say = (t: string) => call.say(t).catch((err) => log(session.id, 'call.say_failed', errInfo(err)));
-	log(session.id, 'call.chat', { from, text });
-	if (session.busy) return say('Still working on the last request, one moment.');
-	session.busy = true;
+	log(session.id, 'call.chat', { from, text: text.slice(0, 2000) });
+	const body = MessageBody.safeParse({ text });
+	if (!body.success) return say('Please keep instructions under 2000 characters.');
+	text = body.data.text;
+	// Like POST /messages, a new chat message interrupts the turn in progress (barge-in).
 	try {
 		const r = await session.ask(text, (e) => {
-			if (e.type === 'say') void say(e.text);
+			if (e.type === 'say' && !e.filler) void say(e.text);
 			if (e.type === 'escalate') void say(`Bringing in a ${e.department} colleague: ${e.reason}`);
 		});
-		if (r.message && r.message !== r.narration.at(-1)) await say(r.message);
+		if (r.stopped !== 'interrupted' && r.message && r.message !== r.narration.at(-1)) await say(r.message);
 	} catch (err) {
 		log(session.id, 'call.chat_failed', errInfo(err));
 		await say(`Sorry, something went wrong: ${(err as Error).message}`);
-	} finally {
-		session.busy = false;
 	}
 }
 
@@ -78,28 +81,22 @@ app.post('/sessions/:id/messages', async (req, res) => {
 	if (!session) return res.status(404).json({ error: 'No such session' });
 	const body = MessageBody.safeParse(req.body);
 	if (!body.success) return res.status(400).json({ error: z.prettifyError(body.error) });
-	// shortcut: no barge-in; a question that arrives mid-action is rejected, not queued.
-	if (session.busy) return res.status(409).json({ error: 'Agent is still acting on the previous message' });
-	session.busy = true;
-	try {
-		if (req.query.stream === undefined) return res.json(await session.ask(body.data.text));
+	// A new message interrupts the turn in progress (barge-in); the interrupted request gets stopped: 'interrupted'.
+	if (req.query.stream === undefined) return res.json(await session.ask(body.data.text));
 
-		// ?stream=1: newline-delimited JSON, one AgentEvent per line as it happens, then a final 'done' line.
-		res.type('application/x-ndjson');
-		const send = (e: object) => res.write(`${JSON.stringify(e)}\n`);
-		const t = Date.now();
-		try {
-			const response = await session.ask(body.data.text, send);
-			send({ type: 'done', response, usage: response.usage, ms: Date.now() - t });
-		} catch (err) {
-			// Headers are already sent, so the error travels in the stream; it is logged like any other failure.
-			log(session.id, 'http.stream_error', { path: req.path, ...errInfo(err) }, { stack: (err as Error).stack });
-			send({ type: 'error', error: (err as Error).message });
-		}
-		res.end();
-	} finally {
-		session.busy = false;
+	// ?stream=1: newline-delimited JSON, one AgentEvent per line as it happens, then a final 'done' line.
+	res.type('application/x-ndjson');
+	const send = (e: object) => res.write(`${JSON.stringify(e)}\n`);
+	const t = Date.now();
+	try {
+		const response = await session.ask(body.data.text, send);
+		send({ type: 'done', response, usage: response.usage, ms: Date.now() - t });
+	} catch (err) {
+		// Headers are already sent, so the error travels in the stream; it is logged like any other failure.
+		log(session.id, 'http.stream_error', { path: req.path, ...errInfo(err) }, { stack: (err as Error).stack });
+		send({ type: 'error', error: (err as Error).message });
 	}
+	res.end();
 });
 
 app.delete('/sessions/:id', async (req, res) => {
@@ -117,7 +114,24 @@ app.use((err: Error, req: express.Request, res: express.Response, _next: express
 
 const port = Number(process.env.PORT ?? 4000);
 // Express 5 hands listen errors (e.g. port in use) to this callback instead of throwing.
-app.listen(port, (err) => {
+const server = app.listen(port, (err) => {
 	if (err) throw err;
 	console.log(`MetaMate agent on http://localhost:${port} (model: ${process.env.LLM_MODEL})`);
+});
+
+// Voice: one WebSocket per session at /sessions/:id/voice (see voice.ts for the protocol).
+const wss = new WebSocketServer({ noServer: true });
+server.on('upgrade', (req, socket, head) => {
+	const id = /^\/sessions\/([^/]+)\/voice$/.exec(new URL(req.url ?? '', 'http://x').pathname)?.[1];
+	const session = id && sessions.get(id);
+	if (!session) {
+		socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+		return;
+	}
+	wss.handleUpgrade(req, socket, head, (ws) => {
+		// Skip frames while the console is behind (slow link), so the view stays live instead of lagging.
+		const stop = watchScreen(() => session.cdpPort, (data) => ws.readyState === ws.OPEN && ws.bufferedAmount < 1_000_000 && ws.send(JSON.stringify({ type: 'frame', data })));
+		ws.on('close', stop);
+		attachVoice(ws, session);
+	});
 });
