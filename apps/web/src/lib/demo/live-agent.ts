@@ -1,4 +1,11 @@
-import { departments, type BrowserAction, type DemoAgent, type DemoEvent, type Department } from "./types";
+import {
+  departmentLabel,
+  departments,
+  type BrowserAction,
+  type DemoAgent,
+  type DemoEvent,
+  type Department,
+} from "./types";
 
 /**
  * The real MetaMate (metamate-agent), over its voice WebSocket.
@@ -72,6 +79,8 @@ export class LiveDemoAgent implements DemoAgent {
   // Screen over LiveKit
   private lk: Room | null = null;
   private lkVideo = false; // once LiveKit video plays, the WebSocket frames are ignored
+  private department: Department = "sales";
+  private expertAudio: HTMLMediaElement[] = [];
 
   constructor(private opts: LiveAgentOptions) {}
 
@@ -100,6 +109,25 @@ export class LiveDemoAgent implements DemoAgent {
     if (this.ws?.readyState === WebSocket.OPEN) await this.startMic();
   }
 
+  /** With an expert on the call: let them hear the prospect (published to the LiveKit room). */
+  async setCallMic(on: boolean) {
+    if (!this.lk) throw new Error("The call isn't connected");
+    await this.lk.localParticipant.setMicrophoneEnabled(on, {
+      echoCancellation: true,
+      noiseSuppression: true,
+    });
+  }
+
+  /** The prospect's camera, published to the room. Returns the local stream for the self view. */
+  async setCamera(on: boolean): Promise<MediaStream | null> {
+    if (!this.lk) throw new Error("The call isn't connected");
+    const pub = await this.lk.localParticipant.setCameraEnabled(on, {
+      resolution: { width: 640, height: 360 },
+    });
+    const track = on ? pub?.track?.mediaStreamTrack : undefined;
+    return track ? new MediaStream([track]) : null;
+  }
+
   setMuted(muted: boolean) {
     if (this.gain) this.gain.gain.value = muted ? 0 : 1;
   }
@@ -119,15 +147,23 @@ export class LiveDemoAgent implements DemoAgent {
       let res = await this.startSession(room);
       if (!res.ok && room) {
         // The agent couldn't join LiveKit (keys, network…): run the demo anyway, screen over the WebSocket.
-        this.emit({ type: "agent.error", message: "LiveKit is unavailable, so MetaMate's screen comes directly from the agent." });
+        this.emit({
+          type: "agent.error",
+          message: "LiveKit is unavailable, so MetaMate's screen comes directly from the agent.",
+        });
         room = undefined;
         res = await this.startSession(undefined);
       }
-      const body = (await res.json().catch(() => ({}))) as { sessionId?: string; error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        sessionId?: string;
+        error?: string;
+      };
       if (!res.ok || !body.sessionId) throw new Error(body.error ?? `Could not start MetaMate (HTTP ${res.status})`);
 
       if (this.closed || gen !== this.gen) {
-        void fetch(`/api/agent/sessions/${body.sessionId}`, { method: "DELETE" });
+        void fetch(`/api/agent/sessions/${body.sessionId}`, {
+          method: "DELETE",
+        });
         return;
       }
       this.sessionId = body.sessionId;
@@ -136,7 +172,10 @@ export class LiveDemoAgent implements DemoAgent {
       ws.binaryType = "arraybuffer";
       this.ws = ws;
       ws.onopen = () => {
-        this.send({ type: "text", text: intro(this.opts.name || "this product") });
+        this.send({
+          type: "text",
+          text: intro(this.opts.name || "this product"),
+        });
         if (this.wantMic) void this.startMic();
       };
       ws.onmessage = (e) => {
@@ -145,7 +184,11 @@ export class LiveDemoAgent implements DemoAgent {
       };
       ws.onclose = () => {
         this.stopMic();
-        if (!this.closed) this.emit({ type: "agent.error", message: "Lost the connection to MetaMate." });
+        if (!this.closed)
+          this.emit({
+            type: "agent.error",
+            message: "Lost the connection to MetaMate.",
+          });
       };
 
       if (room) void this.joinLiveKit(room, gen);
@@ -167,28 +210,74 @@ export class LiveDemoAgent implements DemoAgent {
     try {
       const { Room, RoomEvent, Track } = await import("livekit-client");
       const res = await fetch(`/api/token?${new URLSearchParams({ room: roomName, name: "Prospect" })}`);
-      const body = (await res.json().catch(() => ({}))) as { token?: string; serverUrl?: string; error?: string };
-      if (!res.ok || !body.token || !body.serverUrl) throw new Error(body.error ?? `LiveKit token failed (HTTP ${res.status})`);
+      const body = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        serverUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !body.token || !body.serverUrl)
+        throw new Error(body.error ?? `LiveKit token failed (HTTP ${res.status})`);
       if (this.closed || gen !== this.gen) return;
 
       const room = new Room({ adaptiveStream: true, dynacast: true });
       this.lk = room;
 
-      const isScreen = (source: string, kind: string) => source === Track.Source.ScreenShare && kind === Track.Kind.Video;
+      const isScreen = (source: string, kind: string) =>
+        source === Track.Source.ScreenShare && kind === Track.Kind.Video;
       const show = (track: { mediaStreamTrack: MediaStreamTrack }) => {
         this.lkVideo = true;
-        this.emit({ type: "screen.video", stream: new MediaStream([track.mediaStreamTrack]) });
+        this.emit({
+          type: "screen.video",
+          stream: new MediaStream([track.mediaStreamTrack]),
+        });
       };
       const hide = () => {
         this.lkVideo = false;
         this.emit({ type: "screen.video", stream: null });
       };
 
-      room.on(RoomEvent.TrackSubscribed, (track, publication) => {
-        if (isScreen(publication.source, track.kind)) show(track);
+      // Anyone who is not MetaMate or another prospect tab is the expert from the team.
+      const isExpert = (p: { name?: string; identity: string }) => !/^(MetaMate|Prospect)$/i.test(p.name ?? p.identity);
+      const expertJoined = (p: { name?: string; identity: string }) =>
+        this.emit({
+          type: "human.joined",
+          name: p.name ?? p.identity,
+          role: departmentLabel[this.department],
+        });
+
+      room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+        if (isScreen(publication.source, track.kind)) return show(track);
+        if (!isExpert(participant)) return;
+        if (track.kind === Track.Kind.Video && publication.source === Track.Source.Camera) {
+          this.emit({
+            type: "human.video",
+            stream: new MediaStream([track.mediaStreamTrack]),
+          });
+        } else if (track.kind === Track.Kind.Audio) {
+          // The expert's voice: play it on this page.
+          const el = track.attach();
+          el.style.display = "none";
+          document.body.appendChild(el);
+          this.expertAudio.push(el);
+        }
       });
-      room.on(RoomEvent.TrackUnsubscribed, (track, publication) => {
-        if (isScreen(publication.source, track.kind)) hide();
+      room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
+        if (isScreen(publication.source, track.kind)) return hide();
+        if (!isExpert(participant)) return;
+        if (track.kind === Track.Kind.Video) this.emit({ type: "human.video", stream: null });
+        else track.detach().forEach((el) => el.remove());
+      });
+      room.on(RoomEvent.ParticipantConnected, (p) => {
+        if (isExpert(p)) expertJoined(p);
+      });
+      room.on(RoomEvent.ParticipantDisconnected, (p) => {
+        if (isExpert(p)) this.emit({ type: "human.left" });
+      });
+      room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+        this.emit({
+          type: "human.speaking",
+          speaking: speakers.some(isExpert),
+        });
       });
       room.on(RoomEvent.Disconnected, () => {
         if (this.lkVideo) hide();
@@ -201,6 +290,7 @@ export class LiveDemoAgent implements DemoAgent {
       }
       // MetaMate joined before us, so its screen share may already be there.
       for (const participant of room.remoteParticipants.values()) {
+        if (isExpert(participant)) expertJoined(participant);
         for (const pub of participant.trackPublications.values()) {
           if (pub.track && isScreen(pub.source, pub.track.kind)) show(pub.track);
         }
@@ -216,13 +306,18 @@ export class LiveDemoAgent implements DemoAgent {
     this.closed = true;
     void this.lk?.disconnect();
     this.lk = null;
+    this.expertAudio.forEach((el) => el.remove());
+    this.expertAudio = [];
     this.lkVideo = false;
     this.stopMic();
     this.stopPlayback();
     this.ws?.close();
     this.ws = null;
     void this.out?.close().catch(() => {});
-    if (this.sessionId) void fetch(`/api/agent/sessions/${this.sessionId}`, { method: "DELETE" }).catch(() => {});
+    if (this.sessionId)
+      void fetch(`/api/agent/sessions/${this.sessionId}`, {
+        method: "DELETE",
+      }).catch(() => {});
     this.sessionId = null;
   }
 
@@ -252,9 +347,14 @@ export class LiveDemoAgent implements DemoAgent {
         this.emit({ type: "agent.message", text: ev.text });
         break;
       case "action":
-        this.emit({ type: "agent.action", action: toAction(ev.name, ev.args), label: describe(ev.name, ev.args) });
+        this.emit({
+          type: "agent.action",
+          action: toAction(ev.name, ev.args),
+          label: describe(ev.name, ev.args),
+        });
         break;
       case "escalate":
+        if ((departments as string[]).includes(ev.department)) this.department = ev.department as Department;
         this.emit({
           type: "handoff.requested",
           department: (departments as string[]).includes(ev.department) ? (ev.department as Department) : "sales",
@@ -334,7 +434,12 @@ export class LiveDemoAgent implements DemoAgent {
     if (this.mic) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
       });
       const ctx = new AudioContext({ sampleRate: 16000 });
       await ctx.audioWorklet.addModule("/pcm-worklet.js");
@@ -346,7 +451,10 @@ export class LiveDemoAgent implements DemoAgent {
       this.mic = { ctx, stream };
     } catch (err) {
       this.wantMic = false;
-      this.emit({ type: "agent.error", message: `Microphone unavailable: ${(err as Error).message}` });
+      this.emit({
+        type: "agent.error",
+        message: `Microphone unavailable: ${(err as Error).message}`,
+      });
     }
   }
 
@@ -387,7 +495,12 @@ function describe(name: string, args: Record<string, unknown>) {
 
 function toAction(name: string, args: Record<string, unknown>): BrowserAction {
   if (name === "browser_navigate") return { type: "navigate", target: String(args.url ?? "") };
-  if (name === "browser_type") return { type: "fill", target: String(args.element ?? ""), value: String(args.text ?? "") };
+  if (name === "browser_type")
+    return {
+      type: "fill",
+      target: String(args.element ?? ""),
+      value: String(args.text ?? ""),
+    };
   return { type: "click", target: String(args.element ?? args.target ?? "") };
 }
 

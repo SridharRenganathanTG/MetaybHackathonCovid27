@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { departmentLabel, type Handoff } from "@/lib/demo/types";
 
@@ -5,8 +8,17 @@ import { departmentLabel, type Handoff } from "@/lib/demo/types";
  * Slides in from the right when MetaMate brings someone in.
  * Shows the brief while they join, then shrinks to a small pill once they're on the call.
  */
-export function TeammateCard({ handoff, compact }: { handoff: Handoff; compact: boolean }) {
+export function TeammateCard({
+  handoff,
+  compact,
+  sessionId,
+}: {
+  handoff: Handoff;
+  compact: boolean;
+  sessionId: string;
+}) {
   const dept = departmentLabel[handoff.department];
+  const [copied, setCopied] = useState(false);
 
   if (handoff.status === "joined" && compact) {
     return (
@@ -45,6 +57,21 @@ export function TeammateCard({ handoff, compact }: { handoff: Handoff; compact: 
         <div className="text-[10px] font-semibold tracking-wider text-human uppercase">Your question</div>
         <p className="mt-0.5 text-sm text-fg">&ldquo;{handoff.question}&rdquo;</p>
       </div>
+
+      {!joined && (
+        // Until the Slack alert exists, a teammate joins from this link (on their phone or laptop).
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(`${window.location.origin}/join/${sessionId}`);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }}
+          className="mt-3 w-full cursor-pointer rounded-lg border border-human/30 py-1.5 text-xs font-medium text-human transition hover:bg-human-soft"
+        >
+          {copied ? "Link copied" : "Copy invite link for the expert"}
+        </button>
+      )}
     </div>
   );
 }

@@ -39,8 +39,18 @@ export type DemoEvent =
   | { type: "prospect.hearing"; text: string }
   /** The prospect finished speaking (live agent only). */
   | { type: "prospect.said"; text: string }
-  | { type: "handoff.requested"; department: Department; reason: string; question: string; briefing?: string }
+  | {
+      type: "handoff.requested";
+      department: Department;
+      reason: string;
+      question: string;
+      briefing?: string;
+    }
   | { type: "human.joined"; name: string; role: string }
+  /** The expert's camera (live only); null when it turns off. */
+  | { type: "human.video"; stream: MediaStream | null }
+  | { type: "human.speaking"; speaking: boolean }
+  | { type: "human.left" }
   | { type: "human.message"; name: string; text: string }
   | { type: "session.ended" };
 
@@ -59,6 +69,10 @@ export interface DemoAgent {
   setMic?(on: boolean): Promise<void>;
   /** Live only: mute MetaMate's voice on this page. */
   setMuted?(muted: boolean): void;
+  /** Live only, with an expert on the call: let them hear the prospect. */
+  setCallMic?(on: boolean): Promise<void>;
+  /** Live only: publish the prospect's camera to the call. Returns the self-view stream. */
+  setCamera?(on: boolean): Promise<MediaStream | null>;
 }
 
 export type Speaker = "agent" | "prospect" | "human" | "system";

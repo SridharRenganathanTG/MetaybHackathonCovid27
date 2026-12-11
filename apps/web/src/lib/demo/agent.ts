@@ -23,8 +23,7 @@ export function getDemoTarget(): DemoTarget {
   if (!live) return { mode: "mock", name: "StockPilot", url: "" };
 
   // Default: our own StockPilot, served by this web app (the agent runs on the same machine).
-  const url =
-    params.get("url") || process.env.NEXT_PUBLIC_DEMO_URL || `${window.location.origin}/stockpilot/dashboard`;
+  const url = params.get("url") || process.env.NEXT_PUBLIC_DEMO_URL || `${window.location.origin}/stockpilot/dashboard`;
   const name = params.get("name") || process.env.NEXT_PUBLIC_DEMO_NAME || nameFromUrl(url);
   return { mode: "live", name, url };
 }
@@ -38,9 +37,18 @@ export function createDemoAgent(sessionId: string, chosen?: { url: string; name:
   const wsBase = process.env.NEXT_PUBLIC_AGENT_WS_URL;
   if (target.mode === "mock" || !wsBase) return new MockDemoAgent();
   // The agent's screen comes to this page through LiveKit (room demo-<id>). Set NEXT_PUBLIC_AGENT_JOIN_LIVEKIT=0 to turn it off.
-  const room =
-    process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "0" ? undefined : `demo-${sessionId.replace(/[^\w-]/g, "").slice(0, 50)}`;
-  return new LiveDemoAgent({ url: target.url, name: target.name, wsBase, room });
+  const room = process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "0" ? undefined : roomFor(sessionId);
+  return new LiveDemoAgent({
+    url: target.url,
+    name: target.name,
+    wsBase,
+    room,
+  });
+}
+
+/** The LiveKit room shared by the prospect, MetaMate and the expert who joins. */
+export function roomFor(sessionId: string) {
+  return `demo-${sessionId.replace(/[^\w-]/g, "").slice(0, 50)}`;
 }
 
 /** "https://www.notion.so/" → "Notion". Used for the product's display name. */
@@ -52,7 +60,8 @@ export function nameFromUrl(url: string) {
     const segment = u.pathname.split("/").find(Boolean);
     const parts = u.hostname.replace(/^www\./, "").split(".");
     const word = segment ?? (parts.length > 1 ? parts.at(-2)! : parts[0]);
-    if (!word || u.hostname === "localhost" || /^[\d.]+$/.test(u.hostname)) return segment ? cap(segment) : "the product";
+    if (!word || u.hostname === "localhost" || /^[\d.]+$/.test(u.hostname))
+      return segment ? cap(segment) : "the product";
     return cap(word);
   } catch {
     return "the product";

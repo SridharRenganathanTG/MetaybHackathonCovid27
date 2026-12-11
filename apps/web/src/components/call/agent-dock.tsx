@@ -18,6 +18,8 @@ type AskBarProps = {
   onToggleMic: () => void;
   onSend: (text: string) => void;
   disabled?: boolean;
+  /** Hidden while an expert is on the call: the mic then lives in the side panel. */
+  showMic?: boolean;
 };
 
 /** Bottom of the call: plain captions in the middle, mic and keyboard in the bottom-right corner. */
@@ -29,6 +31,7 @@ export function AskBar({
   onToggleMic,
   onSend,
   disabled,
+  showMic = true,
 }: AskBarProps) {
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState("");
@@ -47,7 +50,10 @@ export function AskBar({
       {/* Just the words, like TV captions: no box, no name. A soft white halo keeps them readable over the product. */}
       <div className="w-full max-w-4xl px-2 text-center">
         {typing ? (
-          <form onSubmit={submit} className="mx-auto flex max-w-xl items-center gap-2 rounded-2xl border border-line bg-canvas/95 p-1.5 shadow-panel backdrop-blur">
+          <form
+            onSubmit={submit}
+            className="mx-auto flex max-w-xl items-center gap-2 rounded-2xl border border-line bg-canvas/95 p-1.5 shadow-panel backdrop-blur"
+          >
             <input
               autoFocus
               value={text}
@@ -90,19 +96,23 @@ export function AskBar({
         >
           <KeyboardIcon className="size-5" />
         </button>
-        <button
-          type="button"
-          onClick={onToggleMic}
-          disabled={!sttSupported || disabled}
-          title={sttSupported ? (listening ? "Mute your mic" : "Turn on your mic") : "Voice needs Chrome. Type instead."}
-          className={cn(
-            "relative flex size-11 cursor-pointer items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40",
-            listening ? "bg-success text-white" : "bg-surface-3 text-danger hover:bg-danger/20",
-          )}
-        >
-          {listening && <span className="absolute -inset-1 animate-ping rounded-full border-2 border-success/40" />}
-          <MicIcon off={!listening} className="size-5" />
-        </button>
+        {showMic && (
+          <button
+            type="button"
+            onClick={onToggleMic}
+            disabled={!sttSupported || disabled}
+            title={
+              sttSupported ? (listening ? "Mute your mic" : "Turn on your mic") : "Voice needs Chrome. Type instead."
+            }
+            className={cn(
+              "relative flex size-11 cursor-pointer items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40",
+              listening ? "bg-success text-white" : "bg-surface-3 text-danger hover:bg-danger/20",
+            )}
+          >
+            {listening && <span className="absolute -inset-1 animate-ping rounded-full border-2 border-success/40" />}
+            <MicIcon off={!listening} className="size-5" />
+          </button>
+        )}
       </div>
     </>
   );
@@ -162,7 +172,9 @@ function PagedCaption({ text, follow, className }: { text: string; follow: boole
     <p
       ref={ref}
       className={cn("truncate text-base leading-relaxed font-light", className)}
-      style={{ textShadow: "0 0 3px #fff, 0 0 8px #fff, 0 0 16px rgb(255 255 255 / 0.9)" }}
+      style={{
+        textShadow: "0 0 3px #fff, 0 0 8px #fff, 0 0 16px rgb(255 255 255 / 0.9)",
+      }}
     >
       <span key={index} className="animate-[mm-caption_0.3s_ease-out]">
         {pages[Math.min(index, pages.length - 1)]}

@@ -19,6 +19,16 @@ export function MicIcon({ className, off }: IconProps & { off?: boolean }) {
   );
 }
 
+export function CameraIcon({ className, off }: IconProps & { off?: boolean }) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="3" y="7" width="13" height="10" rx="2" />
+      <path d="M16 11l5-3v8l-5-3" />
+      {off && <path d="M3 4l17 16" />}
+    </svg>
+  );
+}
+
 export function KeyboardIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className}>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { getMockBrief, type HandoffBrief } from "@/lib/demo/brief";
 import { departmentLabel } from "@/lib/demo/types";
+import { ExpertCall } from "./expert-call";
 
 type Stage = "brief" | "joining" | "joined" | "left";
 
@@ -14,7 +15,6 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
   const [brief, setBrief] = useState<HandoffBrief | null>(null);
   const [stage, setStage] = useState<Stage>("brief");
   const [now, setNow] = useState<number | null>(null);
-  const [muted, setMuted] = useState(false);
 
   // Load the brief. Swap the mock for: fetch(`/api/escalations/${sessionId}`)
   useEffect(() => {
@@ -28,10 +28,9 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
     return () => clearInterval(t);
   }, []);
 
+  // Joins the same LiveKit room as the prospect and MetaMate (see ExpertCall).
   function join() {
-    setStage("joining");
-    // Later: POST /api/escalations/:sessionId/join, then connect to the LiveKit room with the returned token.
-    setTimeout(() => setStage("joined"), 1200);
+    setStage("joined");
   }
 
   if (!brief || now === null) {
@@ -48,33 +47,12 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
 
   if (stage === "joined") {
     return (
-      <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 py-6">
-        <TopBar live={live} />
-        <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <div className="relative">
-            <span className="absolute -inset-3 animate-ping rounded-full bg-human/20" />
-            <div className="relative flex size-24 items-center justify-center rounded-full bg-human-soft text-2xl font-semibold text-human">
-              {brief.member.name.slice(0, 2).toUpperCase()}
-            </div>
-          </div>
-          <h1 className="mt-6 text-2xl font-semibold">You&apos;re on the call</h1>
-          <p className="mt-2 text-muted">
-            MetaMate is introducing you to {brief.prospect.name}. It will keep driving the screen if you ask.
-          </p>
-          <Card className="mt-6 w-full p-4 text-left">
-            <div className="text-xs font-medium tracking-wide text-subtle uppercase">Their question</div>
-            <p className="mt-1 text-fg">&ldquo;{brief.question}&rdquo;</p>
-          </Card>
-        </div>
-        <div className="flex gap-3">
-          <Button variant="secondary" size="lg" className="flex-1" onClick={() => setMuted((m) => !m)}>
-            {muted ? "Unmute" : "Mute"}
-          </Button>
-          <Button variant="danger" size="lg" className="flex-1" onClick={() => setStage("left")}>
-            Leave
-          </Button>
-        </div>
-      </div>
+      <ExpertCall
+        sessionId={sessionId}
+        name={brief.member.name}
+        prospectName={brief.prospect.name}
+        onLeave={() => setStage("left")}
+      />
     );
   }
 
@@ -100,8 +78,8 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
           {brief.member.name}, a prospect needs you on a demo
         </h1>
         <p className="mt-2 text-muted">
-          MetaMate is showing StockPilot to {brief.prospect.name} from {brief.prospect.company}. This question needs
-          a person.
+          MetaMate is showing StockPilot to {brief.prospect.name} from {brief.prospect.company}. This question needs a
+          person.
         </p>
       </div>
 

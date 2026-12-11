@@ -13,6 +13,7 @@ import { AgendaRail } from "./agenda-rail";
 import { AskBar } from "./agent-dock";
 import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
+import { CallPanel } from "./call-panel";
 import { TeammateCard } from "./teammate-card";
 
 type Caption = { speaker: Speaker; name: string; text: string; at: number };
@@ -46,6 +47,13 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const [micOn, setMicOn] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [target, setTarget] = useState<DemoTarget | null>(null);
+  // Once an expert joins: their video, and the prospect's own mic and camera on the call
+  const [expertVideo, setExpertVideo] = useState<MediaStream | null>(null);
+  const [expertSpeaking, setExpertSpeaking] = useState(false);
+  const [callMicOn, setCallMicOn] = useState(false);
+  const [camOn, setCamOn] = useState(false);
+  const [selfVideo, setSelfVideo] = useState<MediaStream | null>(null);
+  const localCam = useRef<MediaStream | null>(null);
 
   const agentRef = useRef<DemoAgent | null>(null);
   const lineId = useRef(0);
@@ -173,13 +181,56 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           showCaption("prospect", "You", e.text);
           break;
         case "handoff.requested":
-          setHandoff({ status: "requested", department: e.department, reason: e.reason, question: e.question });
+          setHandoff({
+            status: "requested",
+            department: e.department,
+            reason: e.reason,
+            question: e.question,
+          });
           addLine("system", "", `Bringing in ${e.department}${e.briefing ? `: ${e.briefing}` : ""}`);
           break;
         case "human.joined":
-          setHandoff((h) => (h ? { ...h, status: "joined", name: e.name, role: e.role } : h));
+          // The expert can join before MetaMate asked for them (e.g. from the invite link), so make a handoff if there is none.
+          setHandoff((h) =>
+            h
+              ? { ...h, status: "joined", name: e.name, role: e.role }
+              : {
+                  status: "joined",
+                  department: "sales",
+                  reason: "",
+                  question: "Joined the call",
+                  name: e.name,
+                  role: e.role,
+                },
+          );
+          if (isLive) {
+            // From now on the prospect talks to the expert: the mic goes to the call instead of to MetaMate.
+            const a = agentRef.current;
+            setMicOn(false);
+            void a?.setMic?.(false);
+            a?.setCallMic?.(true)
+              .then(() => setCallMicOn(true))
+              .catch((err: Error) => showError(`Couldn't share your mic: ${err.message}`));
+          }
           setJoinedAt(Date.now());
           addLine("system", "", `${e.name} (${e.role}) joined`);
+          break;
+        case "human.video":
+          setExpertVideo(e.stream);
+          break;
+        case "human.speaking":
+          setExpertSpeaking(e.speaking);
+          break;
+        case "human.left":
+          setHandoff((h) => {
+            if (h?.name) addLine("system", "", `${h.name} left the call`);
+            return null;
+          });
+          setExpertVideo(null);
+          setExpertSpeaking(false);
+          setJoinedAt(null);
+          setCallMicOn(false);
+          void agentRef.current?.setCallMic?.(false).catch(() => {});
           break;
         case "human.message":
           addLine("human", e.name, e.text);
@@ -289,6 +340,44 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     }
   }
 
+  /** Panel mic: live, it's heard by the expert on the call; mock, it's the same mic as before. */
+  function toggleCallMic() {
+    const agent = agentRef.current;
+    if (agent?.kind !== "live") return toggleMic();
+    const next = !callMicOn;
+    setCallMicOn(next);
+    agent.setCallMic?.(next).catch((err: Error) => {
+      setCallMicOn(!next);
+      showError(`Mic: ${err.message}`);
+    });
+  }
+
+  async function toggleCamera() {
+    const next = !camOn;
+    try {
+      const agent = agentRef.current;
+      if (agent?.setCamera) {
+        setSelfVideo(await agent.setCamera(next)); // live: published to the call
+      } else if (next) {
+        localCam.current = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 360 },
+        });
+        setSelfVideo(localCam.current);
+      } else {
+        stopLocalCam();
+      }
+      setCamOn(next);
+    } catch (err) {
+      showError(`Camera unavailable: ${(err as Error).message}`);
+    }
+  }
+
+  function stopLocalCam() {
+    localCam.current?.getTracks().forEach((t) => t.stop());
+    localCam.current = null;
+    setSelfVideo(null);
+  }
+
   function toggleFullscreen() {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void document.documentElement.requestFullscreen?.().catch(() => {});
@@ -298,6 +387,9 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     stopSpeaking();
     speech.stopListening();
     setMicOn(false);
+    setCallMicOn(false);
+    setCamOn(false);
+    stopLocalCam();
     if (document.fullscreenElement) void document.exitFullscreen();
     agentRef.current?.end();
   }
@@ -340,9 +432,15 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       ? lastSpeaker
       : "agent";
   const barName =
-    barSpeaker === "prospect" ? "You" : barSpeaker === "human" ? `${handoff?.name ?? "Teammate"} · ${handoff?.role ?? ""}` : "MetaMate";
-  const barStatus = barSpeaker === "agent" ? statusText : barSpeaker === "human" ? "Speaking" : interim ? "Speaking" : "Asked";
-  const barActive = barSpeaker === "agent" ? status === "speaking" : barSpeaker === "prospect" ? Boolean(interim) : fresh;
+    barSpeaker === "prospect"
+      ? "You"
+      : barSpeaker === "human"
+        ? `${handoff?.name ?? "Teammate"} · ${handoff?.role ?? ""}`
+        : "MetaMate";
+  const barStatus =
+    barSpeaker === "agent" ? statusText : barSpeaker === "human" ? "Speaking" : interim ? "Speaking" : "Asked";
+  const barActive =
+    barSpeaker === "agent" ? status === "speaking" : barSpeaker === "prospect" ? Boolean(interim) : fresh;
   const barCaption = !captionsOn
     ? null
     : interim
@@ -353,6 +451,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
   const showChrome = controlsVisible || !ready || ended;
   const cardCompact = joinedAt !== null && now - joinedAt > 6000;
+  const split = handoff?.status === "joined";
 
   return (
     <div
@@ -360,15 +459,36 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       onMouseMove={wakeControls}
       onTouchStart={wakeControls}
     >
-      {/* The product, edge to edge */}
-      <ProductStage
-        page={page}
-        actionLabel={actionLabel}
-        ready={ready}
-        spotlight={spotlight}
-        frame={live ? frame : undefined}
-        video={live ? video : undefined}
-      />
+      {/* The product: full width, or on the left once an expert joins */}
+      <div
+        className={cn("absolute inset-y-0 left-0 transition-[right] duration-500", split ? "right-[21rem]" : "right-0")}
+      >
+        <ProductStage
+          page={page}
+          actionLabel={actionLabel}
+          ready={ready}
+          spotlight={spotlight}
+          frame={live ? frame : undefined}
+          video={live ? video : undefined}
+        />
+      </div>
+
+      {/* The expert and you, with your mic and camera */}
+      {split && handoff && (
+        <div className="absolute top-16 right-4 bottom-4 z-20 w-80">
+          <CallPanel
+            handoff={handoff}
+            expertVideo={expertVideo}
+            expertSpeaking={expertSpeaking}
+            selfVideo={selfVideo}
+            micOn={live ? callMicOn : listening}
+            camOn={camOn}
+            onToggleMic={toggleCallMic}
+            onToggleCamera={() => void toggleCamera()}
+            disabled={ended}
+          />
+        </div>
+      )}
 
       {/* Top controls: fade in on mouse move */}
       <div
@@ -406,7 +526,9 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
               active={captionsOn}
               onClick={() => setCaptionsOn((c) => !c)}
             >
-              <span className="rounded-[4px] border-[1.5px] border-current px-0.5 text-[10px] leading-none font-bold">CC</span>
+              <span className="rounded-[4px] border-[1.5px] border-current px-0.5 text-[10px] leading-none font-bold">
+                CC
+              </span>
             </IconButton>
             <IconButton
               title={voiceOn ? "Mute MetaMate's voice" : "Unmute MetaMate's voice"}
@@ -415,7 +537,11 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             >
               <SpeakerIcon off={!voiceOn} className="size-[18px]" />
             </IconButton>
-            <IconButton title={fullscreen ? "Exit full screen" : "Full screen"} active={fullscreen} onClick={toggleFullscreen}>
+            <IconButton
+              title={fullscreen ? "Exit full screen" : "Full screen"}
+              active={fullscreen}
+              onClick={toggleFullscreen}
+            >
               <ExpandIcon className="size-[18px]" />
             </IconButton>
           </div>
@@ -439,14 +565,19 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       </div>
 
       {/* Teammate joining */}
-      {handoff && (
+      {handoff && !split && (
         <div className="absolute top-20 right-4 z-30">
-          <TeammateCard handoff={handoff} compact={cardCompact} />
+          <TeammateCard handoff={handoff} compact={cardCompact} sessionId={sessionId} />
         </div>
       )}
 
       {/* Bottom strip, below the product: captions in the middle, mic and keyboard on the right */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex h-16 flex-col items-center justify-center px-6">
+      <div
+        className={cn(
+          "pointer-events-none absolute bottom-0 left-0 z-30 flex h-16 flex-col items-center justify-center px-6",
+          split ? "right-[21rem]" : "right-0",
+        )}
+      >
         {(errorText ?? (live ? null : speech.micError)) && (
           <p className="pointer-events-auto absolute bottom-full mb-2 rounded-full border border-warning/30 bg-canvas/95 px-3 py-1 text-xs text-warning shadow-panel backdrop-blur">
             {errorText ?? speech.micError}
@@ -463,6 +594,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             listening={listening}
             sttSupported={micSupported}
             onToggleMic={toggleMic}
+            showMic={!split}
             onSend={send}
             disabled={ended}
           />
@@ -543,7 +675,14 @@ function StartGate({
                 error ? "border-danger/60" : "border-line-strong",
               )}
             >
-              <svg viewBox="0 0 24 24" className="size-5 shrink-0 text-subtle" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                className="size-5 shrink-0 text-subtle"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                aria-hidden="true"
+              >
                 <circle cx="12" cy="12" r="9" />
                 <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z" />
               </svg>
@@ -575,7 +714,8 @@ function StartGate({
               )}
             </div>
             <p className={cn("mt-1.5 text-xs", error ? "text-danger" : "text-subtle")}>
-              {error ?? "Works best with public sites or a demo account. MetaMate stays on this site and never clicks pay or delete."}
+              {error ??
+                "Works best with public sites or a demo account. MetaMate stays on this site and never clicks pay or delete."}
             </p>
           </div>
         )}
@@ -596,7 +736,9 @@ function StartGate({
         </label>
       </form>
 
-      <p className="relative mt-8 text-xs text-subtle">Opens in full screen · Turn your sound on · Press Esc to leave full screen</p>
+      <p className="relative mt-8 text-xs text-subtle">
+        Opens in full screen · Turn your sound on · Press Esc to leave full screen
+      </p>
     </div>
   );
 }
@@ -635,7 +777,8 @@ function EndedOverlay({ sessionId, lines }: { sessionId: string; lines: number }
         <div className="bg-brand-gradient mx-auto size-12 rounded-full shadow-glow" />
         <h2 className="mt-4 text-xl font-semibold">Thanks for joining</h2>
         <p className="mt-2 text-sm text-muted">
-          MetaMate is putting together the report for this call{lines > 0 ? ` (${lines} moments captured)` : ""}.
+          MetaMate is putting together the report for this call
+          {lines > 0 ? ` (${lines} moments captured)` : ""}.
         </p>
         <div className="mt-6 flex flex-col gap-2">
           <ButtonLink href={`/analytics/${sessionId}`}>View report</ButtonLink>

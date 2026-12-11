@@ -1,0 +1,211 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { Room } from "livekit-client";
+import { LogoMark } from "@/components/brand/logo";
+import { CameraIcon, MicIcon, PhoneDownIcon } from "@/components/call/icons";
+import { RoundButton, Tile } from "@/components/call/call-panel";
+import { roomFor } from "@/lib/demo/agent";
+
+/**
+ * The expert's side of the call: MetaMate's screen (what the prospect is looking at), the prospect's camera,
+ * their own camera, and mic / camera / leave. Same LiveKit room as the prospect and MetaMate.
+ */
+export function ExpertCall({
+  sessionId,
+  name,
+  prospectName,
+  onLeave,
+}: {
+  sessionId: string;
+  name: string;
+  prospectName: string;
+  onLeave: () => void;
+}) {
+  const [state, setState] = useState<"connecting" | "live" | "error">("connecting");
+  const [error, setError] = useState("");
+  const [screen, setScreen] = useState<MediaStream | null>(null);
+  const [prospectCam, setProspectCam] = useState<MediaStream | null>(null);
+  const [prospectHere, setProspectHere] = useState(false);
+  const [prospectSpeaking, setProspectSpeaking] = useState(false);
+  const [selfCam, setSelfCam] = useState<MediaStream | null>(null);
+  const [micOn, setMicOn] = useState(true);
+  const [camOn, setCamOn] = useState(true);
+  const roomRef = useRef<Room | null>(null);
+  const screenRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (screenRef.current) screenRef.current.srcObject = screen;
+  }, [screen]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const audio: HTMLMediaElement[] = [];
+    let room: Room | null = null;
+
+    (async () => {
+      try {
+        const { Room, RoomEvent, Track } = await import("livekit-client");
+        const res = await fetch(`/api/token?${new URLSearchParams({ room: roomFor(sessionId), name })}`);
+        const body = (await res.json().catch(() => ({}))) as {
+          token?: string;
+          serverUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !body.token || !body.serverUrl)
+          throw new Error(body.error ?? `Token failed (HTTP ${res.status})`);
+        if (cancelled) return;
+
+        room = new Room({ adaptiveStream: true, dynacast: true });
+        roomRef.current = room;
+        const isProspect = (p: { name?: string; identity: string }) => /^Prospect$/i.test(p.name ?? p.identity);
+
+        room.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+          if (track.kind === Track.Kind.Video) {
+            const stream = new MediaStream([track.mediaStreamTrack]);
+            if (pub.source === Track.Source.ScreenShare) setScreen(stream);
+            else if (isProspect(participant)) setProspectCam(stream);
+          } else if (track.kind === Track.Kind.Audio) {
+            const el = track.attach();
+            el.style.display = "none";
+            document.body.appendChild(el);
+            audio.push(el);
+          }
+        });
+        room.on(RoomEvent.TrackUnsubscribed, (track, pub, participant) => {
+          if (track.kind === Track.Kind.Audio) return void track.detach().forEach((el) => el.remove());
+          if (pub.source === Track.Source.ScreenShare) setScreen(null);
+          else if (isProspect(participant)) setProspectCam(null);
+        });
+        room.on(RoomEvent.ParticipantConnected, (p) => isProspect(p) && setProspectHere(true));
+        room.on(RoomEvent.ParticipantDisconnected, (p) => isProspect(p) && setProspectHere(false));
+        room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => setProspectSpeaking(speakers.some(isProspect)));
+
+        await room.connect(body.serverUrl, body.token, { autoSubscribe: true });
+        if (cancelled) return void room.disconnect();
+        setProspectHere([...room.remoteParticipants.values()].some(isProspect));
+        setState("live");
+
+        await room.localParticipant.setMicrophoneEnabled(true, {
+          echoCancellation: true,
+          noiseSuppression: true,
+        });
+        const cam = await room.localParticipant
+          .setCameraEnabled(true, { resolution: { width: 640, height: 360 } })
+          .catch(() => undefined);
+        if (cam?.track) setSelfCam(new MediaStream([cam.track.mediaStreamTrack]));
+        else setCamOn(false);
+      } catch (err) {
+        if (cancelled) return;
+        setError((err as Error).message);
+        setState("error");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      audio.forEach((el) => el.remove());
+      void room?.disconnect();
+      roomRef.current = null;
+    };
+  }, [sessionId, name]);
+
+  async function toggleMic() {
+    const next = !micOn;
+    setMicOn(next);
+    await roomRef.current?.localParticipant.setMicrophoneEnabled(next).catch(() => setMicOn(!next));
+  }
+
+  async function toggleCam() {
+    const next = !camOn;
+    try {
+      const pub = await roomRef.current?.localParticipant.setCameraEnabled(next);
+      setSelfCam(next && pub?.track ? new MediaStream([pub.track.mediaStreamTrack]) : null);
+      setCamOn(next);
+    } catch {
+      setCamOn(false);
+    }
+  }
+
+  function leave() {
+    void roomRef.current?.disconnect();
+    onLeave();
+  }
+
+  return (
+    <div className="flex h-dvh flex-col gap-4 p-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <LogoMark className="size-6" />
+          <span className="font-semibold">
+            Live with {prospectName}
+            <span className="ml-2 text-sm font-normal text-muted">
+              {state === "connecting"
+                ? "Connecting…"
+                : state === "error"
+                  ? "Couldn't connect"
+                  : prospectHere
+                    ? "They can see and hear you"
+                    : "Waiting for them…"}
+            </span>
+          </span>
+        </div>
+      </div>
+
+      {state === "error" && (
+        <p className="rounded-xl border border-danger/30 bg-canvas p-3 text-sm text-danger">
+          Couldn&apos;t join the call: {error}
+        </p>
+      )}
+
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_20rem]">
+        {/* What the prospect is looking at: MetaMate's screen */}
+        <div className="relative flex min-h-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-panel">
+          {screen ? (
+            <video ref={screenRef} autoPlay playsInline muted className="h-full w-full object-contain" />
+          ) : (
+            <p className="text-sm text-muted">MetaMate&apos;s screen will show here</p>
+          )}
+          <span className="absolute top-3 left-3 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">
+            Product demo by MetaMate
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <Tile
+            stream={prospectCam}
+            label={prospectName}
+            initials={prospectName.slice(0, 2).toUpperCase()}
+            speaking={prospectSpeaking}
+            tone="brand"
+          />
+          <Tile
+            stream={camOn ? selfCam : null}
+            label={`You · ${name}`}
+            initials={name.slice(0, 2).toUpperCase()}
+            mirrored
+            muted={!micOn}
+            tone="human"
+          />
+          <div className="flex items-center justify-center gap-3">
+            <RoundButton on={micOn} onClick={() => void toggleMic()} title={micOn ? "Mute" : "Unmute"}>
+              <MicIcon off={!micOn} className="size-5" />
+            </RoundButton>
+            <RoundButton on={camOn} onClick={() => void toggleCam()} title={camOn ? "Camera off" : "Camera on"}>
+              <CameraIcon off={!camOn} className="size-5" />
+            </RoundButton>
+            <button
+              type="button"
+              onClick={leave}
+              title="Leave the call"
+              className="flex h-12 cursor-pointer items-center gap-2 rounded-full bg-danger px-5 text-sm font-medium text-white shadow-panel hover:bg-danger/90"
+            >
+              <PhoneDownIcon className="size-5" />
+              Leave
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
