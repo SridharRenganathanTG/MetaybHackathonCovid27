@@ -40,8 +40,10 @@ export async function openBrowser() {
 		`--remote-debugging-port=${cdpPort}`,
 		// Containers have a tiny /dev/shm; Chrome then crashes on big pages unless it uses /tmp.
 		'--disable-dev-shm-usage',
-		// Chrome refuses to start as root (the usual container user) with its sandbox on.
-		...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+		// The sandbox stays on: this browser opens arbitrary websites next to the agent's secrets. The Dockerfile
+		// runs as a non-root user so Chrome can keep it (as root, Chrome fails to start rather than silently
+		// running unsandboxed). CHROME_NO_SANDBOX=1 is an explicit opt-out for a host where the sandbox can't start.
+		...(process.env.CHROME_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
 	];
 	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args } } }));
 
