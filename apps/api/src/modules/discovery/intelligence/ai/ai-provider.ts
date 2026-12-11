@@ -71,6 +71,41 @@ export interface AiProvider {
   verifyModel?(signal?: AbortSignal): Promise<void>;
 }
 
+/**
+ * Tries the primary provider, then the fallback when the primary fails (rate limit, outage, timeout, bad or
+ * truncated output). AiClient still owns retries, so each retry tries the primary first again.
+ */
+export class FallbackProvider implements AiProvider {
+  constructor(private readonly primary: AiProvider, private readonly fallback: AiProvider) {}
+
+  get name(): string {
+    return this.primary.name;
+  }
+
+  get model(): string {
+    return this.primary.model;
+  }
+
+  async generateJson(request: AiGenerationRequest): Promise<AiGenerationResult> {
+    try {
+      const result = await this.primary.generateJson(request);
+      if (result.finishReason !== "length") return result;
+    } catch (error) {
+      if (request.signal?.aborted || (error instanceof AiProviderError && error.kind === "cancelled")) throw error;
+    }
+    return this.fallback.generateJson(request);
+  }
+
+  async verifyModel(signal?: AbortSignal): Promise<void> {
+    try {
+      await this.primary.verifyModel?.(signal);
+    } catch (error) {
+      if (!this.fallback.verifyModel) throw error;
+      await this.fallback.verifyModel(signal);
+    }
+  }
+}
+
 /** Parses an HTTP Retry-After value (seconds or HTTP date) into milliseconds. */
 export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | null {
   if (!value) return null;

@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 import { AiClient, AnalysisBudget, UsageTracker } from "../src/modules/discovery/intelligence/ai/ai-client.js";
-import { AiProviderError, parseRetryAfter } from "../src/modules/discovery/intelligence/ai/ai-provider.js";
+import { AiProviderError, FallbackProvider, parseRetryAfter } from "../src/modules/discovery/intelligence/ai/ai-provider.js";
 import { GroqProvider, reasoningOptions } from "../src/modules/discovery/intelligence/ai/groq-provider.js";
 import { planBatches } from "../src/modules/discovery/intelligence/analysis.service.js";
 import { compileContext, looksLikeInjection, safePath } from "../src/modules/discovery/intelligence/context-compiler.js";
@@ -568,5 +568,33 @@ describe("Groq reasoning options", () => {
     assert.deepEqual(reasoningOptions("openai/gpt-oss-20b"), { reasoning_effort: "low" });
     assert.deepEqual(reasoningOptions("qwen/qwen3-32b"), { reasoning_effort: "none" });
     assert.deepEqual(reasoningOptions("llama-3.3-70b-versatile"), {});
+  });
+});
+
+describe("NVIDIA with a Groq fallback", () => {
+  const ok = (model: string, finishReason = "stop") => ({ content: "{}", usage: null, model, finishReason });
+  const request = { purpose: "t", system: "s", user: "u", maxOutputTokens: 10, timeoutMs: 1_000 };
+  const fake = (name: string, run: () => Promise<ReturnType<typeof ok>>) => ({ name, model: name, generateJson: run });
+
+  it("uses the fallback only when the primary fails or truncates", async () => {
+    const groq = fake("groq", async () => ok("groq"));
+    assert.equal((await new FallbackProvider(fake("nv", async () => ok("nv")), groq).generateJson(request)).model, "nv");
+    const limited = fake("nv", async () => { throw new AiProviderError("rate_limited", "429"); });
+    assert.equal((await new FallbackProvider(limited, groq).generateJson(request)).model, "groq");
+    assert.equal((await new FallbackProvider(fake("nv", async () => ok("nv", "length")), groq).generateJson(request)).model, "groq");
+    const cancelled = fake("nv", async () => { throw new AiProviderError("cancelled", "stop"); });
+    await assert.rejects(new FallbackProvider(cancelled, groq).generateJson(request), /stop/);
+  });
+
+  it("configures Groq behind NVIDIA when both are set", () => {
+    const env = { NODE_ENV: "test", AI_PROVIDER: "nvidia", NVIDIA_API_KEY: "nv", GROQ_API_KEY: "gsk_test", GROQ_MODEL: "m" };
+    const config = loadIntelligenceConfig(env);
+    assert.equal(config.provider.kind, "nvidia");
+    assert.equal(config.fallbackProvider.kind, "groq");
+    assert.equal(loadIntelligenceConfig({ ...env, GROQ_API_KEY: "" }).fallbackProvider.kind, "none");
+    const groqFirst = loadIntelligenceConfig({ ...env, AI_PROVIDER: "groq" });
+    assert.equal(groqFirst.provider.kind, "groq");
+    assert.equal(groqFirst.fallbackProvider.kind, "nvidia");
+    assert.equal(loadIntelligenceConfig({ ...env, AI_PROVIDER: "groq", NVIDIA_API_KEY: "" }).fallbackProvider.kind, "none");
   });
 });

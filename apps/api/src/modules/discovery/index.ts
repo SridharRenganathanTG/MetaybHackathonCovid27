@@ -5,7 +5,7 @@ import { createDiscoveryRouter } from "./discovery.routes.js";
 import { DiscoveryService } from "./discovery.service.js";
 import { ExplorationService } from "./exploration/exploration.service.js";
 import { AiClient } from "./intelligence/ai/ai-client.js";
-import type { AiProvider } from "./intelligence/ai/ai-provider.js";
+import { FallbackProvider, type AiProvider } from "./intelligence/ai/ai-provider.js";
 import { GroqProvider } from "./intelligence/ai/groq-provider.js";
 import { AnalysisService } from "./intelligence/analysis.service.js";
 import { SessionStore } from "./intelligence/session-store.js";
@@ -86,6 +86,7 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     if (!provider) unavailableReason = "No AI provider configured.";
   } else if (intelligence.provider.kind !== "none") {
     provider = new GroqProvider(intelligence.provider);
+    if (intelligence.fallbackProvider.kind !== "none") provider = new FallbackProvider(provider, new GroqProvider(intelligence.fallbackProvider));
   } else {
     unavailableReason = intelligence.provider.reason;
   }
