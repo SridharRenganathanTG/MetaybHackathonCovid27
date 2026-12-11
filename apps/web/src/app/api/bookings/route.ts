@@ -79,5 +79,11 @@ export async function POST(req: Request) {
       body: JSON.stringify(brief),
     }).catch(() => {});
   }
+  // Keep a permanent copy in the API's database; a down API doesn't fail the booking.
+  await fetch(`${process.env.API_URL ?? "http://localhost:4000"}/api/v1/bookings`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(booking),
+  }).catch(() => {});
   return Response.json(booking, { status: 201 });
 }
