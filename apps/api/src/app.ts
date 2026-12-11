@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { demos } from "./demos.js";
 
 const app = express();
 
@@ -21,5 +22,7 @@ app.get("/api/v1/health", (_req, res) => {
     status: "healthy"
   });
 });
+
+app.use("/api/v1/demos", demos);
 
 export default app;
