@@ -75,6 +75,17 @@ interface GraphScope {
   expiresAt: number;
 }
 
+/**
+ * Hosted sign-in services a product's login form may post to (Firebase Authentication / Google Identity
+ * Platform: the current and the legacy sign-in endpoints, and token refresh). Granted to a session only when
+ * the prospect supplied a demo account, and only alongside the product's own host.
+ */
+export const SIGN_IN_SERVICE_HOSTS: readonly string[] = [
+  "identitytoolkit.googleapis.com",
+  "securetoken.googleapis.com",
+  "www.googleapis.com"
+];
+
 export class SessionAuthorisationStore {
   private readonly grants = new Map<string, { grant: SessionGrant; secret: string }>();
   private readonly graphs = new Map<string, GraphScope>();
@@ -102,7 +113,7 @@ export class SessionAuthorisationStore {
    * Authorises the URL's host for one discovery session. Returns null when the configured policy already
    * allows the URL (no grant needed). Throws the same DiscoveryErrors as validateDiscoveryUrl otherwise.
    */
-  async authoriseDiscovery(rawUrl: string, owner: string): Promise<IssuedGrant | null> {
+  async authoriseDiscovery(rawUrl: string, owner: string, options: { signIn?: boolean } = {}): Promise<IssuedGrant | null> {
     try {
       validateDiscoveryUrl(rawUrl, this.base);
       return null; // configured: nothing to grant
@@ -130,6 +141,13 @@ export class SessionAuthorisationStore {
     const hosts = [host];
     const counterpart = wwwCounterpart(host);
     if (counterpart && (await this.isPublicName(counterpart))) hosts.push(counterpart);
+    // A product signed in to with a demo account may post its login to a hosted sign-in service rather than to
+    // its own host. Only these exact, fixed hosts; never derived from the page; same strict DNS checks.
+    if (options.signIn) {
+      for (const service of SIGN_IN_SERVICE_HOSTS) {
+        if (!hosts.includes(service) && (await this.isPublicName(service))) hosts.push(service);
+      }
+    }
     return this.issue({ kind: "discovery", owner, host, hosts, port: effectivePort(url), ttlMs: this.config.discoveryTtlMs });
   }
 

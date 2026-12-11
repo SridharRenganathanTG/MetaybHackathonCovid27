@@ -22,6 +22,9 @@ const resolver: HostResolver = async (hostname) => {
     case "public.test":
     case "www.public.test":
     case "second.test":
+    case "identitytoolkit.googleapis.com":
+    case "securetoken.googleapis.com":
+    case "www.googleapis.com":
       return ["93.184.216.34"];
     case "allowed.test":
       return ["127.0.0.1"];
@@ -70,6 +73,27 @@ describe("Session authorisation store", () => {
   it("needs no grant for configured domains and refuses everything when disabled", async () => {
     assert.equal(await store().authoriseDiscovery("https://allowed.test/", "alice"), null);
     await rejectsWith(store({ enabled: false }).authoriseDiscovery("https://public.test/", "alice"), "DOMAIN_NOT_AUTHORISED");
+  });
+
+  it("adds the fixed sign-in service hosts only when the session signs in with a demo account", async () => {
+    const s = store();
+    const plain = await s.authoriseDiscovery("https://public.test/", "alice");
+    assert.ok(plain);
+    assert.deepEqual(plain.grant.hosts, ["public.test", "www.public.test"]);
+    const withLogin = await s.authoriseDiscovery("https://public.test/", "alice", { signIn: true });
+    assert.ok(withLogin);
+    assert.deepEqual(withLogin.grant.hosts, [
+      "public.test",
+      "www.public.test",
+      "identitytoolkit.googleapis.com",
+      "securetoken.googleapis.com",
+      "www.googleapis.com"
+    ]);
+    const allowed = (url: string) => evaluateRequestTarget(new URL(url), withLogin.policy, { requireAuthorisedDomain: true }).allowed;
+    assert.equal(allowed("https://www.googleapis.com/identitytoolkit/v3/relyingparty/verifyPassword"), true);
+    // Exact hosts only: no other Google API host and no sub-domain wildcard.
+    assert.equal(allowed("https://storage.googleapis.com/x"), false);
+    assert.equal(allowed("https://evil.www.googleapis.com/x"), false);
   });
 
   it("grants exactly one public host and port, for one owner", async () => {

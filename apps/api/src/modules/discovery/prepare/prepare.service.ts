@@ -94,7 +94,7 @@ export class PrepareService {
     const explored = await stage(
       "explore",
       async () => {
-        authorisation = (await this.deps.authorisations?.authoriseDiscovery(url, owner)) ?? null;
+        authorisation = (await this.deps.authorisations?.authoriseDiscovery(url, owner, { signIn: Boolean(options.signIn) })) ?? null;
         try {
           if (options.signIn && !this.deps.signIns) {
             throw new DiscoveryError("SIGN_IN_FAILED", { message: "Signing in to products is not enabled on this server." });
