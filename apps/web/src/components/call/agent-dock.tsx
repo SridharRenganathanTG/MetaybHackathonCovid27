@@ -6,7 +6,7 @@ import type { Handoff } from "@/lib/demo/types";
 import { KeyboardIcon, MicIcon, SendIcon } from "./icons";
 
 type AskBarProps = {
-  /** Who the line belongs to, e.g. "MetaMate" or "Anish · Sales" */
+  /** Who the line belongs to, e.g. "MetaMate" or "Vinayaka · Sales" */
   speakerName: string;
   speakerTone: "agent" | "human" | "prospect";
   statusText: string;

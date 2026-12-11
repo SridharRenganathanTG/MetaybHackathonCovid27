@@ -10,6 +10,8 @@ export type CallReport = {
   lines: TranscriptLine[];
   /** What MetaMate opened or pointed at, in order. */
   shown: string[];
+  /** Who asked for the demo, if they filled in the start form. */
+  prospect?: { name: string; email: string; company: string };
   handoff?: {
     department: Department;
     question: string;
@@ -147,14 +149,14 @@ export function sampleReport(sessionId: string): CallReport {
       line("prospect", "You", "Does it integrate with SAP?", 5),
       line("prospect", "You", "What would enterprise pricing be for 200 stores?", 6),
       line("system", "", "Bringing in sales", 6.1),
-      line("system", "", "Anish (Sales) joined", 6.5),
-      line("human", "Anish", "For a chain that size we'd look at Enterprise. I'll send you a tailored quote today.", 7),
+      line("system", "", "Vinayaka (Sales) joined", 6.5),
+      line("human", "Vinayaka", "For a chain that size we'd look at Enterprise. I'll send you a tailored quote today.", 7),
     ],
     handoff: {
       department: "sales",
       question: "What would enterprise pricing be for 200 stores?",
       requestedAt: t + 6.1 * 60000,
-      name: "Anish",
+      name: "Vinayaka",
       joinedAt: t + 6.5 * 60000,
     },
   };

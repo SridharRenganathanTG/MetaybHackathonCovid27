@@ -95,7 +95,7 @@ export class MockDemoAgent implements DemoAgent {
 
     if (rule.handoff) {
       if (this.humanJoined) {
-        this.at(900, { type: "agent.message", text: "Anish is here and can take that one." });
+        this.at(900, { type: "agent.message", text: "Vinayaka is here and can take that one." });
         return;
       }
       if (this.handoffPending) {
@@ -109,14 +109,14 @@ export class MockDemoAgent implements DemoAgent {
         text: askedForPerson ? "Of course. I'm bringing in an expert from our team right now." : rule.reply,
       });
       this.at(1600, { type: "handoff.requested", ...rule.handoff, question: text });
-      this.at(7000, { type: "human.joined", name: "Anish", role: "Sales" });
+      this.at(7000, { type: "human.joined", name: "Vinayaka", role: "Sales" });
       this.at(7400, {
         type: "agent.message",
-        text: `Anish, welcome. They're asking: "${text}" So far they've seen ${this.seenSummary()}.`,
+        text: `Vinayaka, welcome. They're asking: "${text}" So far they've seen ${this.seenSummary()}.`,
       });
       this.at(12500, {
         type: "human.message",
-        name: "Anish",
+        name: "Vinayaka",
         text: "Thanks MetaMate. For a chain that size we'd look at Enterprise. Let me take you through how that works.",
       });
       this.at(12600, () => {
