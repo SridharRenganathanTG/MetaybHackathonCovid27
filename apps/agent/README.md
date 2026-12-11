@@ -100,7 +100,22 @@ only gets `get-freebusy` and `create-event`. The model never sees those raw tool
   (`meeting_time_refused`).
 - At most one booking per turn.
 
-A booking adds `meeting: { email, start, end, meetLink? }` to the `AgentResponse` and sends a
+**People and links:**
+- `AVAILABILITY_CALENDAR_ID` (for example `rsridharinbox@gmail.com`) is the calendar `check_availability` reads.
+  If it isn't the authorised account, share that calendar with the authorised account ("See all event details").
+- `TEAM_INVITE_EMAILS` (comma-separated) are added to booked follow-ups. When the agent escalates, they also
+  get a "Join now" invite. Its location and description hold the call's join link
+  (`PUBLIC_WEB_URL/join/<id>`), and the same link is posted in the call chat. `dev:lan` and `start:lan` set
+  `PUBLIC_WEB_URL` to this machine's LAN address.
+
+**Email fallback (`invite.ics`)** (`src/mailer.ts`, on when `SMTP_USER` and `SMTP_PASS` are set): if Google
+Calendar is not set up, or a calendar call fails, the invite goes out as an email from `SMTP_USER` through Gmail
+SMTP. The email has an `invite.ics` attached, a `METHOD:REQUEST` invite that mail clients show with Accept /
+Decline. This covers both the follow-up booking (sent to the prospect and the team) and the "join now" invite
+(sent to the team, with the join link). If availability can't be read, the agent doesn't say the time is free:
+it books the prospect's time and the team confirms. Email-only setups get no Google Meet link.
+
+A booking adds `meeting: { email, start, end, meetLink?, via: 'calendar' | 'email' }` to the `AgentResponse` and sends a
 `{type:"meeting"}` event.
 
 ## Logs
