@@ -24,7 +24,8 @@ export const departments: Department[] = ["sales", "product", "operations", "bus
 export type DemoEvent =
   | { type: "agent.thinking" }
   | { type: "agent.action"; action: BrowserAction; label: string }
-  | { type: "agent.message"; text: string }
+  /** verified: narration of a demo step whose on-screen check passed (graph mode). */
+  | { type: "agent.message"; text: string; verified?: boolean }
   /** The agent finished its turn. */
   | { type: "agent.done" }
   /** MetaMate's voice started or stopped playing (live agent only). */
@@ -39,7 +40,16 @@ export type DemoEvent =
   | { type: "prospect.hearing"; text: string }
   /** The prospect finished speaking (live agent only). */
   | { type: "prospect.said"; text: string }
-  | { type: "handoff.requested"; department: Department; reason: string; question: string; briefing?: string }
+  /** Graph mode: the discovery API is preparing the product (explore → analyze → graph). */
+  | { type: "prep.stage"; stage: PrepStage; status: "started" | "completed"; ms?: number }
+  /** Graph mode: the product is prepared; the summary comes from the discovery API, not the model. */
+  | { type: "prep.ready"; product: PreparedProduct }
+  | { type: "prep.failed"; message: string; stage?: string }
+  /** Graph mode: MetaMate planned a demo from the capability graph. */
+  | { type: "workflow.planned"; workflow: WorkflowView }
+  | { type: "workflow.step"; workflowId: string; stepId: string; sequence: number; stepType: string; status: StepStatus; capabilityName: string | null; detail?: string }
+  | { type: "workflow.finished"; workflowId: string; outcome: string; verified: string[]; failed: string[]; skipped: string[]; escalations: number; ms: number }
+  | { type: "handoff.requested"; department: Department; reason: string; question: string; briefing?: string; escalationId?: string }
   | { type: "human.joined"; name: string; role: string }
   | { type: "human.message"; name: string; text: string }
   | { type: "session.ended" };
@@ -73,7 +83,40 @@ export type TranscriptLine = {
 
 export type AgentStatus = "connecting" | "idle" | "thinking" | "acting" | "speaking" | "ended";
 
+export type PrepStage = "explore" | "analyze" | "graph";
+
+/** What the discovery API learned about the product (all fields come from the API). */
+export type PreparedProduct = {
+  graphId: string;
+  name: string;
+  category: string | null;
+  businessPurpose: string | null;
+  demoReady: string[];
+  needsAssistance: string[];
+  pages: number;
+  totalMs: number;
+};
+
+/** Matches the agent's executor (apps/agent/src/executor.ts). "passed" means the page check passed. */
+export type StepStatus = "started" | "passed" | "failed" | "skipped";
+
+export type WorkflowView = {
+  workflowId: string;
+  requirement: string;
+  objectives: { text: string; coverage: string }[];
+  steps: number;
+  browserSteps: number;
+  escalations: number;
+};
+
+/** One capability in the current demo, as the agenda shows it. */
+export type DemoItem = {
+  name: string;
+  status: "pending" | "active" | "verified" | "failed" | "skipped" | "escalated";
+};
+
 export type Handoff = {
+  /** "requested": MetaMate asked for a colleague. "joined" only when the collaboration service confirms it. */
   status: "requested" | "joined";
   department: Department;
   reason: string;

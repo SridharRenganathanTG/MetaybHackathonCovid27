@@ -1,21 +1,24 @@
 /**
  * Starts a metamate-agent session for the call page.
  * A proxy, so the browser only ever talks to our own origin (the agent server has no CORS setup).
+ * It adds the agent's service secret, which never reaches the browser. The agent answers with a
+ * per-session token; the page uses that token for its voice WebSocket and to end the session.
  */
 const AGENT_URL = process.env.AGENT_URL ?? "http://localhost:4100";
 
 export async function POST(request: Request) {
+  const secret = process.env.AGENT_SERVICE_SECRET;
   try {
     const res = await fetch(`${AGENT_URL}/sessions`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(secret ? { "x-agent-secret": secret } : {}) },
       body: await request.text(),
     });
     const body = await res.json().catch(() => ({ error: `Agent answered HTTP ${res.status}` }));
     return Response.json(body, { status: res.status });
   } catch {
     return Response.json(
-      { error: `MetaMate agent is not running at ${AGENT_URL}. Start it with "npm start" in metamate-agent.` },
+      { error: `MetaMate agent is not running at ${AGENT_URL}. Start everything with "npm run dev" in the repository root.` },
       { status: 502 },
     );
   }

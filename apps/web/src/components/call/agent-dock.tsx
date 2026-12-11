@@ -135,10 +135,13 @@ function AvatarStack({
       </div>
       {handoff &&
         (handoff.status === "requested" ? (
+          // Only requested: nobody is shown as joining until a collaboration service confirms it.
           <span
-            className="-ml-2.5 size-11 animate-spin rounded-full border-2 border-human/25 border-t-human bg-surface ring-[3px] ring-surface"
-            title="A teammate is joining"
-          />
+            className="-ml-2.5 flex size-11 items-center justify-center rounded-full border-2 border-dashed border-human/40 bg-surface text-sm text-human ring-[3px] ring-surface"
+            title="A colleague was requested. Nobody has joined yet."
+          >
+            ?
+          </span>
         ) : (
           <div className="relative -ml-2.5">
             {humanActive && <span className="absolute -inset-1.5 animate-ping rounded-full bg-human/30" />}

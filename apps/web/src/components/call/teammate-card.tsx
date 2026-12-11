@@ -2,8 +2,9 @@ import { cn } from "@/lib/cn";
 import { departmentLabel, type Handoff } from "@/lib/demo/types";
 
 /**
- * Slides in from the right when MetaMate brings someone in.
- * Shows the brief while they join, then shrinks to a small pill once they're on the call.
+ * Slides in from the right when MetaMate asks for a colleague.
+ * "requested" only says the request was recorded: nobody is shown as joining until a "human.joined"
+ * event confirms it. Then it shrinks to a small pill.
  */
 export function TeammateCard({ handoff, compact }: { handoff: Handoff; compact: boolean }) {
   const dept = departmentLabel[handoff.department];
@@ -31,13 +32,17 @@ export function TeammateCard({ handoff, compact }: { handoff: Handoff; compact: 
             {(handoff.name ?? "?").slice(0, 2).toUpperCase()}
           </span>
         ) : (
-          <span className="size-10 animate-spin rounded-full border-2 border-human/25 border-t-human" />
+          <span className="flex size-10 items-center justify-center rounded-full border-2 border-human/40 text-base text-human">
+            ?
+          </span>
         )}
         <div className="min-w-0">
           <div className={cn("text-sm font-semibold", joined ? "text-fg" : "text-human")}>
-            {joined ? `${handoff.name} from ${handoff.role} joined` : `Bringing in ${dept}`}
+            {joined ? `${handoff.name} from ${handoff.role} joined` : `${dept} colleague requested`}
           </div>
-          <div className="text-xs text-muted">{joined ? "They have the full brief" : "Sending them a brief now"}</div>
+          <div className="text-xs text-muted">
+            {joined ? "They have the full brief" : "Your question is recorded with a brief. Nobody has joined yet."}
+          </div>
         </div>
       </div>
 

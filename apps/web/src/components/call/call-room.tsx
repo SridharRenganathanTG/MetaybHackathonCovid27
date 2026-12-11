@@ -8,14 +8,66 @@ import { Card } from "@/components/ui/card";
 import { useSpeech } from "@/hooks/use-speech";
 import { cn } from "@/lib/cn";
 import { createDemoAgent, getDemoTarget, nameFromUrl, normalizeUrl, type DemoTarget } from "@/lib/demo/agent";
-import type { AgentStatus, DemoAgent, DemoEvent, Handoff, Speaker, TranscriptLine } from "@/lib/demo/types";
+import type {
+  AgentStatus,
+  DemoAgent,
+  DemoEvent,
+  DemoItem,
+  Handoff,
+  PreparedProduct,
+  Speaker,
+  TranscriptLine,
+  WorkflowView,
+} from "@/lib/demo/types";
 import { AgendaRail } from "./agenda-rail";
 import { AskBar } from "./agent-dock";
+import { DemoProgress, initialPrep, PrepPanel, ProductCard, type PrepState } from "./demo-progress";
 import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
 import { TeammateCard } from "./teammate-card";
 
 type Caption = { speaker: Speaker; name: string; text: string; at: number };
+
+/** Graph mode: the demo MetaMate planned and how far it got. */
+type DemoRun = {
+  workflow: WorkflowView;
+  items: DemoItem[];
+  step: number;
+  outcome: string | null;
+  /** The last line MetaMate said after its on-screen check passed. */
+  narration: string | null;
+};
+
+const TERMINAL: DemoItem["status"][] = ["verified", "failed", "skipped", "escalated"];
+
+/** Applies one executed step to the demo's capability list. */
+function applyStep(run: DemoRun, e: Extract<DemoEvent, { type: "workflow.step" }>): DemoRun {
+  if (e.workflowId !== run.workflow.workflowId) return run;
+  const step = Math.max(run.step, e.sequence);
+  const name = e.capabilityName;
+  if (!name) return { ...run, step };
+  const next: DemoItem["status"] =
+    e.status === "started"
+      ? "active"
+      : e.status === "failed"
+        ? "failed"
+        : e.status === "skipped"
+          ? "skipped"
+          : e.stepType === "REQUEST_HUMAN_ASSISTANCE"
+            ? "escalated"
+            : e.stepType === "EXPLAIN_CAPABILITY"
+              ? "verified"
+              : "active";
+  const items = run.items.some((i) => i.name === name) ? run.items : [...run.items, { name, status: "pending" as const }];
+  return {
+    ...run,
+    step,
+    // A finished capability keeps its result; a later step of it can only make it fail.
+    items: items.map((i) =>
+      i.name !== name || (TERMINAL.includes(i.status) && next !== "failed") ? i : { ...i, status: next },
+    ),
+  };
+}
 
 const CONTROLS_HIDE_MS = 3000;
 const SPOTLIGHT_MS = 3500;
@@ -46,6 +98,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const [micOn, setMicOn] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [target, setTarget] = useState<DemoTarget | null>(null);
+  // Graph mode only
+  const [prep, setPrep] = useState<PrepState | null>(null);
+  const [product, setProduct] = useState<PreparedProduct | null>(null);
+  const [demo, setDemo] = useState<DemoRun | null>(null);
 
   const agentRef = useRef<DemoAgent | null>(null);
   const lineId = useRef(0);
@@ -135,6 +191,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         case "agent.message":
           setActionLabel(null);
           addLine("agent", "MetaMate", e.text);
+          if (e.verified) setDemo((d) => (d ? { ...d, narration: e.text } : d));
           if (isLive) {
             // The live agent speaks with its own voice; we only show the words.
             showCaption("agent", "MetaMate", e.text);
@@ -173,8 +230,60 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           showCaption("prospect", "You", e.text);
           break;
         case "handoff.requested":
-          setHandoff({ status: "requested", department: e.department, reason: e.reason, question: e.question });
-          addLine("system", "", `Bringing in ${e.department}${e.briefing ? `: ${e.briefing}` : ""}`);
+          // Only a "human.joined" event (from a collaboration service) may say someone joined.
+          setHandoff((h) =>
+            h?.status === "joined" ? h : { status: "requested", department: e.department, reason: e.reason, question: e.question },
+          );
+          addLine("system", "", `Requested a ${e.department} colleague${e.briefing ? `: ${e.briefing}` : ""}`);
+          break;
+        case "prep.stage":
+          setPrep((p) => {
+            const base = p ?? initialPrep();
+            return {
+              ...base,
+              stages: { ...base.stages, [e.stage]: { status: e.status === "started" ? "running" : "done", ms: e.ms } },
+            };
+          });
+          break;
+        case "prep.ready":
+          setPrep(null);
+          setProduct(e.product);
+          addLine(
+            "system",
+            "",
+            `Prepared ${e.product.name}: ${e.product.demoReady.length} capabilities ready to show, ${e.product.needsAssistance.length} need a colleague`,
+          );
+          break;
+        case "prep.failed":
+          setPrep((p) => ({ ...(p ?? initialPrep()), failed: { message: e.message, stage: e.stage } }));
+          setStatus((s) => (s === "ended" ? s : "idle"));
+          break;
+        case "workflow.planned":
+          setDemo({ workflow: e.workflow, items: [], step: 0, outcome: null, narration: null });
+          addLine("system", "", `Planned a demo: ${e.workflow.requirement}`);
+          break;
+        case "workflow.step":
+          setDemo((d) => (d ? applyStep(d, e) : d));
+          break;
+        case "workflow.finished":
+          setDemo((d) => {
+            if (!d || d.workflow.workflowId !== e.workflowId) return d;
+            const result = (name: string): DemoItem["status"] | null =>
+              e.failed.includes(name) ? "failed" : e.skipped.includes(name) ? "skipped" : e.verified.includes(name) ? "verified" : null;
+            return {
+              ...d,
+              outcome: e.outcome,
+              items: d.items.map((i) => {
+                const r = result(i.name);
+                return r ? { ...i, status: r } : i.status === "active" ? { ...i, status: "pending" } : i;
+              }),
+            };
+          });
+          addLine(
+            "system",
+            "",
+            `Demo ${e.outcome}: ${e.verified.length} shown, ${e.failed.length} failed, ${e.skipped.length} skipped, ${e.escalations} for a colleague`,
+          );
           break;
         case "human.joined":
           setHandoff((h) => (h ? { ...h, status: "joined", name: e.name, role: e.role } : h));
@@ -307,9 +416,23 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const interim = live ? hearing : speech.interim;
   const micSupported = live || speech.sttSupported;
 
-  const productName = target?.name ?? "StockPilot";
-  // The agenda lists StockPilot's sections, so it only makes sense when StockPilot is the product.
-  const showAgenda = productName === "StockPilot";
+  /** Prep failed: go back to the start screen (closing this agent connection) so the prospect can retry. */
+  function retry() {
+    setPrep(null);
+    setProduct(null);
+    setDemo(null);
+    setErrorText(null);
+    setReady(false);
+    setStatus("connecting");
+    setStarted(false);
+  }
+
+  const productName = product?.name ?? target?.name ?? "StockPilot";
+  // Graph mode: the agenda is what the capability graph says can be shown (and how each went).
+  // Otherwise it lists StockPilot's sections, which only make sense when StockPilot is the product.
+  const graphChapters = product ? product.demoReady.slice(0, 6).map((name) => ({ id: name, label: name })) : null;
+  const itemStatus = (name: string) => demo?.items.find((i) => i.name === name)?.status;
+  const showAgenda = graphChapters ? graphChapters.length > 0 : productName === "StockPilot";
 
   if (!started) return <StartGate onStart={start} micSupported={true} target={target} />;
 
@@ -388,13 +511,23 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         </div>
 
         <div className={showAgenda ? "hidden lg:block" : "hidden"}>
-          <AgendaRail
-            chapters={chapters}
-            current={page}
-            visited={visited}
-            disabled={ended || !ready}
-            onPick={(c) => send(`Show me ${c.label}`)}
-          />
+          {graphChapters ? (
+            <AgendaRail
+              chapters={graphChapters}
+              current={graphChapters.find((c) => itemStatus(c.id) === "active")?.id ?? ""}
+              visited={graphChapters.filter((c) => itemStatus(c.id) === "verified").map((c) => c.id)}
+              disabled={ended || status === "connecting"}
+              onPick={(c) => send(`Show me ${c.label}`)}
+            />
+          ) : (
+            <AgendaRail
+              chapters={chapters}
+              current={page}
+              visited={visited}
+              disabled={ended || !ready}
+              onPick={(c) => send(`Show me ${c.label}`)}
+            />
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -426,7 +559,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             title="Bring a real person from the team into this call, now"
           >
             <PeopleIcon className="size-[18px]" />
-            {handoff?.status === "joined" ? `${handoff.name} is here` : handoff ? "Joining…" : "Bring in an expert"}
+            {handoff?.status === "joined" ? `${handoff.name} is here` : handoff ? "Expert requested" : "Bring in an expert"}
           </Button>
 
           <Button variant="danger" className="h-10 rounded-full" onClick={endCall} disabled={ended}>
@@ -436,7 +569,28 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      {/* Teammate joining */}
+      {/* Graph mode: preparing the product, then what it is and how the planned demo goes */}
+      {prep && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
+          <PrepPanel prep={prep} productName={productName} onRetry={retry} />
+        </div>
+      )}
+      {(product || demo) && (
+        <div className="absolute top-20 left-4 z-30 hidden flex-col gap-2 md:flex">
+          {product && showChrome && <ProductCard product={product} />}
+          {demo && (
+            <DemoProgress
+              workflow={demo.workflow}
+              items={demo.items}
+              step={demo.step}
+              outcome={demo.outcome}
+              narration={demo.narration}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Teammate requested or joined */}
       {handoff && (
         <div className="absolute top-20 right-4 z-30">
           <TeammateCard handoff={handoff} compact={cardCompact} />

@@ -40,7 +40,11 @@ export function createDemoAgent(sessionId: string, chosen?: { url: string; name:
   // The agent's screen comes to this page through LiveKit (room demo-<id>). Set NEXT_PUBLIC_AGENT_JOIN_LIVEKIT=0 to turn it off.
   const room =
     process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "0" ? undefined : `demo-${sessionId.replace(/[^\w-]/g, "").slice(0, 50)}`;
-  return new LiveDemoAgent({ url: target.url, name: target.name, wsBase, room });
+  // Graph mode (the discovery API prepares the product first) unless the page has ?graph=0 or
+  // NEXT_PUBLIC_DEMO_GRAPH=0 turns it off, which brings back the original free browsing mode.
+  const graph =
+    process.env.NEXT_PUBLIC_DEMO_GRAPH !== "0" && new URLSearchParams(window.location.search).get("graph") !== "0";
+  return new LiveDemoAgent({ url: target.url, name: target.name, wsBase, room, graph });
 }
 
 /** "https://www.notion.so/" → "Notion". Used for the product's display name. */
