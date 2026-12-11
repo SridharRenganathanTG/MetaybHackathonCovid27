@@ -15,6 +15,7 @@ import { InMemoryWorkflowRepository, WorkflowService } from "./workflow/workflow
 import { PrepareService } from "./prepare/prepare.service.js";
 import { systemResolver, type HostResolver } from "./security/dns-guard.js";
 import { EgressProxy } from "./security/egress-proxy.js";
+import { SessionAuthorisationStore } from "./security/session-authorisation.js";
 
 export interface DiscoveryModule {
   router: Router;
@@ -35,6 +36,8 @@ export interface DiscoveryModule {
    * Null when AGENT_EGRESS_PROXY_PORT is 0. Started by start().
    */
   agentEgressProxy: EgressProxy | null;
+  /** Phase 8: session-scoped domain grants, shared by both egress proxies and the prepare flow. */
+  authorisations: SessionAuthorisationStore;
   /** Starts long-lived listeners (the agent egress proxy); resolves to its URL, or null. */
   start(): Promise<string | null>;
   /** Closes all browser contexts, the browser process and the egress proxy. */
@@ -54,7 +57,12 @@ export interface DiscoveryModuleOptions {
  */
 export function createDiscoveryModule(config: DiscoveryConfig, options: DiscoveryModuleOptions = {}): DiscoveryModule {
   const resolver = options.resolver ?? systemResolver;
-  const egressProxy = new EgressProxy({ policy: config.policy, resolver });
+  const authorisations = new SessionAuthorisationStore(
+    config.sessionAuthorisation ?? { enabled: false, discoveryTtlMs: 0, demoTtlMs: 0, maxGrants: 0 },
+    config.policy,
+    resolver
+  );
+  const egressProxy = new EgressProxy({ policy: config.policy, resolver, authorisations });
   const browserManager = new BrowserManager({
     egressProxy,
     maxConcurrentSessions: config.maxConcurrentSessions,
@@ -100,9 +108,14 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     client: aiClient,
     unavailableReason
   });
-  const prepareService = new PrepareService({ exploration: explorationService, analysis: analysisService, graphs: graphService });
+  const prepareService = new PrepareService({
+    exploration: explorationService,
+    analysis: analysisService,
+    graphs: graphService,
+    authorisations
+  });
   const agentEgressProxy =
-    config.agentEgressProxyPort > 0 ? new EgressProxy({ policy: config.policy, resolver, listenPort: config.agentEgressProxyPort }) : null;
+    config.agentEgressProxyPort > 0 ? new EgressProxy({ policy: config.policy, resolver, listenPort: config.agentEgressProxyPort, authorisations }) : null;
 
   if (process.env.NODE_ENV !== "test") {
     if (config.access.apiKeys.length === 0) {
@@ -129,7 +142,7 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     }, {
       service: workflowService,
       createPerMinute: config.workflow.createRequestsPerMinute
-    }, { service: prepareService }),
+    }, { service: prepareService }, { graphs: graphService, authorisations }),
     service,
     explorationService,
     analysisService,
@@ -143,9 +156,11 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     browserManager,
     egressProxy,
     agentEgressProxy,
+    authorisations,
     start: async () => (agentEgressProxy ? agentEgressProxy.start() : null),
     shutdown: async () => {
       await agentEgressProxy?.stop();
+      authorisations.clear();
       sessionStore.clear();
       graphRepository.clear();
       workflowRepository.clear();

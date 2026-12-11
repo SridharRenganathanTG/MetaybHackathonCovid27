@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import { DiscoveryError } from "../discovery.errors.js";
 import {
   classifyIpAddress,
+  NO_PRIVATE_NETWORK_EXCEPTIONS,
   stripIpDecorations,
   type PrivateNetworkExceptions
 } from "./ip-policy.js";
@@ -28,6 +29,19 @@ export interface NetworkPolicy {
    * included. When true, third-party public hosts may serve subresources.
    */
   readonly allowThirdPartySubresources: boolean;
+  /**
+   * Hosts authorised for one session only (session-authorisation.ts), never by configuration. They are
+   * always checked strictly: a reserved name is refused even when private-network exceptions are
+   * configured, and DNS answers must be public addresses (the exceptions never apply to them).
+   */
+  readonly sessionHosts?: ReadonlySet<string>;
+}
+
+/** Private-network exceptions that apply to a host: none for a session-authorised host. */
+export function exceptionsFor(hostname: string, policy: NetworkPolicy): PrivateNetworkExceptions {
+  const host = normaliseHostname(hostname);
+  const configured = policy.allowedDomains.some((rule) => (rule.includeSubdomains ? host.endsWith(`.${rule.host}`) : host === rule.host));
+  return policy.sessionHosts?.has(host) && !configured ? NO_PRIVATE_NETWORK_EXCEPTIONS : policy.privateNetworkExceptions;
 }
 
 export const MAX_URL_LENGTH = 2048;
@@ -122,11 +136,12 @@ export function evaluateRequestTarget(
   if (!policy.allowedPorts.has(effectivePort(url))) return { allowed: false, reason: "port_not_allowed" };
 
   const host = normaliseHostname(url.hostname);
+  const exceptions = exceptionsFor(host, policy);
   if (isIP(host) !== 0) {
-    if (!classifyIpAddress(host, policy.privateNetworkExceptions).allowed) {
+    if (!classifyIpAddress(host, exceptions).allowed) {
       return { allowed: false, reason: "blocked_ip" };
     }
-  } else if (isReservedHostname(host) && policy.privateNetworkExceptions.size === 0) {
+  } else if (isReservedHostname(host) && exceptions.size === 0) {
     return { allowed: false, reason: "reserved_hostname" };
   }
 

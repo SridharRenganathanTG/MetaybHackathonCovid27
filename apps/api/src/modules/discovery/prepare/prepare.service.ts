@@ -2,6 +2,7 @@ import { DiscoveryError } from "../discovery.errors.js";
 import type { ExplorationOptions } from "../exploration/exploration.schemas.js";
 import type { ExplorationService } from "../exploration/exploration.service.js";
 import type { GraphService } from "../graph/graph.service.js";
+import type { IssuedGrant, SessionAuthorisationStore } from "../security/session-authorisation.js";
 import type { DemoReadiness } from "../graph/product-graph.types.js";
 import type { AnalysisService } from "../intelligence/analysis.service.js";
 
@@ -44,6 +45,8 @@ export interface PrepareServiceDeps {
   exploration: ExplorationService;
   analysis: AnalysisService;
   graphs: GraphService;
+  /** Session-scoped domain authorisation (optional; off unless configured). */
+  authorisations?: SessionAuthorisationStore;
   now?: () => number;
 }
 
@@ -79,9 +82,19 @@ export class PrepareService {
       }
     };
 
+    // A host that is not configured may be authorised for this preparation only (session-authorisation.ts).
+    // The discovery credential lives only as long as the exploration; the graph keeps the scope instead.
+    let authorisation: IssuedGrant | null = null;
     const explored = await stage(
       "explore",
-      () => this.deps.exploration.explore(url, options.exploration, signal, owner),
+      async () => {
+        authorisation = (await this.deps.authorisations?.authoriseDiscovery(url, owner)) ?? null;
+        try {
+          return await this.deps.exploration.explore(url, options.exploration, signal, owner, authorisation);
+        } finally {
+          if (authorisation) this.deps.authorisations!.revoke(authorisation.grant.grantId);
+        }
+      },
       (r) => ({ status: r.session.status, pages: r.pages.length, states: r.states.length })
     );
     const exploration = explored.value;
@@ -103,6 +116,8 @@ export class PrepareService {
       (g) => ({ capabilities: g.metrics.capabilities, demoCandidates: g.metrics.demoCandidates })
     );
     const graph = this.deps.graphs.load(built.value.graphId, owner);
+    const granted = authorisation as IssuedGrant | null;
+    if (granted) this.deps.authorisations!.bindGraph(graph.graphId, granted.grant, graph.expiresAt);
 
     return {
       sessionId: exploration.session.sessionId,

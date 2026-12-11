@@ -10,6 +10,7 @@ import { Sanitizer } from "../extraction/sanitize.js";
 import { resolveAllowedAddresses, ResolutionError, type HostResolver } from "../security/dns-guard.js";
 import { POLICY_DENIAL_REASONS, type EgressDenialRecord, type EgressProxy } from "../security/egress-proxy.js";
 import {
+  exceptionsFor,
   effectivePort,
   evaluateRequestTarget,
   normaliseHostname,
@@ -49,7 +50,7 @@ const UNREACHABLE_NETWORK_ERRORS = new Set([
 export async function preflightTarget(rawUrl: string, policy: NetworkPolicy, resolver: HostResolver): Promise<URL> {
   const url = validateDiscoveryUrl(rawUrl, policy);
   try {
-    await resolveAllowedAddresses(url.hostname, policy.privateNetworkExceptions, resolver);
+    await resolveAllowedAddresses(url.hostname, exceptionsFor(url.hostname, policy), resolver);
   } catch (error) {
     if (error instanceof ResolutionError) {
       if (error.reason === "blocked_ip") throw new DiscoveryError("DESTINATION_BLOCKED");

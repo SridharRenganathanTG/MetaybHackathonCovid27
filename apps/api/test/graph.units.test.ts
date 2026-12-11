@@ -236,6 +236,15 @@ describe("Product graph identity and session consistency", () => {
     );
   });
 
+  it("takes the product origin from where the start page loaded, after a redirect", () => {
+    assert.equal(build().product.origin, "https://shop.example");
+    // Requested https://example.shop, redirected to the recorded https://shop.example/: states, steps and the
+    // origin must agree, or no workflow can ever pass the same-origin checks.
+    const graph = build(GRAPH_A, (f) => (f.result.session = { ...f.result.session, startUrl: "https://example.shop/" }));
+    assert.equal(graph.product.origin, "https://shop.example");
+    assert.equal(graph.product.entryPath, "/");
+  });
+
   it("marks the graph partial when the analysis was partial", () => {
     const graph = build(GRAPH_A, (f) => ((f.analysis as { status: string }).status = "partial"));
     assert.equal(graph.status, "partial");

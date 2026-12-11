@@ -220,6 +220,15 @@ class Builder {
     }
   }
 
+  /**
+   * Where the product actually starts: the URL the start page loaded at (after redirects such as apex to
+   * www), so the origin matches the recorded states. Falls back to the requested URL.
+   */
+  private entryUrl(): string {
+    const start = [...this.result.pages].sort((a, b) => a.depth - b.depth)[0];
+    return start?.url ?? this.result.session.startUrl;
+  }
+
   private startStateId(): string | null {
     const start = [...this.result.pages].sort((a, b) => a.depth - b.depth)[0];
     return start?.stateId ?? this.result.states[0]?.stateId ?? null;
@@ -307,7 +316,7 @@ class Builder {
 
   private addProduct(): string {
     const product = this.analysis.product;
-    const origin = safeOrigin(this.result.session.startUrl);
+    const origin = safeOrigin(this.entryUrl());
     const name = product?.name ?? null;
     const label = this.input.displayName ?? name ?? origin;
     return this.addNode(
@@ -965,8 +974,8 @@ class Builder {
         category: product?.category ? this.clean(product.category, 80) : null,
         businessPurpose: product?.businessPurpose ? this.clean(product.businessPurpose, 300) : null,
         audience: (product?.audience ?? []).map((a) => this.clean(a, 60)).filter(Boolean),
-        origin: safeOrigin(this.result.session.startUrl),
-        entryPath: safePath(this.result.session.startUrl)
+        origin: safeOrigin(this.entryUrl()),
+        entryPath: safePath(this.entryUrl())
       },
       startStateNodeId: startStateId ? this.stateNode(startStateId) : null,
       nodes,

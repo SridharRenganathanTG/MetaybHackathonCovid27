@@ -5,10 +5,12 @@ import { resolveAllowedAddresses, ResolutionError, type HostResolver } from "./d
 import {
   effectivePort,
   evaluateRequestTarget,
+  exceptionsFor,
   normaliseHostname,
   type NetworkPolicy,
   type RequestBlockReason
 } from "./network-policy.js";
+import { parseProxyAuthorization, type SessionAuthorisationStore } from "./session-authorisation.js";
 
 /**
  * Loopback-only forward proxy that is the single egress path for the
@@ -58,7 +60,15 @@ export interface EgressProxyOptions {
   idleTimeoutMs?: number;
   /** Loopback port to listen on; 0 (default) picks a free port. */
   listenPort?: number;
+  /**
+   * Session-scoped authorisation. With it, a request carrying a valid grant's proxy credentials is judged
+   * by the configured policy plus that grant's host; a request refused by the configured policy without
+   * credentials is answered 407, so a browser holding credentials sends them. Without it, nothing changes.
+   */
+  authorisations?: SessionAuthorisationStore;
 }
+
+const AUTH_CHALLENGE = 'Basic realm="metamate-egress"';
 
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
@@ -87,7 +97,7 @@ export const POLICY_DENIAL_REASONS: ReadonlySet<EgressDenialReason> = new Set<Eg
 
 type Authorisation =
   | { ok: true; address: string }
-  | { ok: false; reason: EgressDenialReason };
+  | { ok: false; reason: EgressDenialReason; challenge?: boolean };
 
 function filterHeaders(headers: http.IncomingHttpHeaders): http.OutgoingHttpHeaders {
   const result: http.OutgoingHttpHeaders = {};
@@ -218,7 +228,26 @@ export class EgressProxy {
     this.emit({ type: "denied", host: normalised, port, reason });
   }
 
-  private async authorise(hostname: string, port: number): Promise<Authorisation> {
+  /** The policy for a request: the configured one, or with a session grant's host when its credentials are valid. */
+  private policyFor(header: string | string[] | undefined): { policy: NetworkPolicy; credentials: "none" | "valid" | "invalid" } {
+    const store = this.options.authorisations;
+    if (!store?.enabled || header === undefined) return { policy: this.options.policy, credentials: "none" };
+    const credentials = parseProxyAuthorization(header);
+    const grant = credentials && store.check(credentials.username, credentials.password);
+    return grant ? { policy: store.policyFor(grant), credentials: "valid" } : { policy: this.options.policy, credentials: "invalid" };
+  }
+
+  private async authorise(hostname: string, port: number, proxyAuthorization?: string | string[]): Promise<Authorisation> {
+    const { policy, credentials } = this.policyFor(proxyAuthorization);
+    const result = await this.authoriseWith(policy, hostname, port);
+    // Refused without credentials: ask for them (a browser holding a session grant then retries with it).
+    if (!result.ok && result.reason === "domain_not_authorised" && credentials === "none" && this.options.authorisations?.enabled) {
+      return { ...result, challenge: true };
+    }
+    return result;
+  }
+
+  private async authoriseWith(policy: NetworkPolicy, hostname: string, port: number): Promise<Authorisation> {
     const host = normaliseHostname(hostname);
     let probe: URL;
     try {
@@ -227,18 +256,14 @@ export class EgressProxy {
       return { ok: false, reason: "malformed_request" };
     }
     // Port is checked explicitly because the URL parser drops default ports.
-    const decision = evaluateRequestTarget(probe, this.options.policy, {
-      requireAuthorisedDomain: !this.options.policy.allowThirdPartySubresources
+    const decision = evaluateRequestTarget(probe, policy, {
+      requireAuthorisedDomain: !policy.allowThirdPartySubresources
     });
-    if (!this.options.policy.allowedPorts.has(port)) return { ok: false, reason: "port_not_allowed" };
+    if (!policy.allowedPorts.has(port)) return { ok: false, reason: "port_not_allowed" };
     if (!decision.allowed) return { ok: false, reason: decision.reason ?? "malformed_request" };
 
     try {
-      const addresses = await resolveAllowedAddresses(
-        host,
-        this.options.policy.privateNetworkExceptions,
-        this.options.resolver
-      );
+      const addresses = await resolveAllowedAddresses(host, exceptionsFor(host, policy), this.options.resolver);
       return { ok: true, address: addresses[0]! };
     } catch (error) {
       if (error instanceof ResolutionError) return { ok: false, reason: error.reason };
@@ -261,9 +286,13 @@ export class EgressProxy {
     }
 
     const port = effectivePort(target);
-    const authorisation = await this.authorise(target.hostname, port);
+    const authorisation = await this.authorise(target.hostname, port, req.headers["proxy-authorization"]);
     if (!authorisation.ok) {
       this.recordDenial(target.hostname, port, authorisation.reason);
+      if (authorisation.challenge) {
+        res.writeHead(407, { "proxy-authenticate": AUTH_CHALLENGE, "content-type": "text/plain", "x-metamate-egress": "denied" }).end("Proxy authentication required");
+        return;
+      }
       const status = POLICY_DENIAL_REASONS.has(authorisation.reason) ? 403 : 502;
       res
         .writeHead(status, { "content-type": "text/plain", "x-metamate-egress": "denied" })
@@ -328,9 +357,13 @@ export class EgressProxy {
     }
     const port = Number(authority.slice(authority.lastIndexOf(":") + 1));
 
-    const authorisation = await this.authorise(target.hostname, port);
+    const authorisation = await this.authorise(target.hostname, port, req.headers["proxy-authorization"]);
     if (!authorisation.ok) {
       this.recordDenial(target.hostname, port, authorisation.reason);
+      if (authorisation.challenge) {
+        clientSocket.end(`HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: ${AUTH_CHALLENGE}\r\nx-metamate-egress: denied\r\nContent-Length: 0\r\n\r\n`);
+        return;
+      }
       const status = POLICY_DENIAL_REASONS.has(authorisation.reason) ? "403 Forbidden" : "502 Bad Gateway";
       clientSocket.end(`HTTP/1.1 ${status}\r\nx-metamate-egress: denied\r\nContent-Length: 0\r\n\r\n`);
       return;

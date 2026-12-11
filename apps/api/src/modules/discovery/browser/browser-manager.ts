@@ -30,6 +30,11 @@ export interface BrowserManagerOptions {
 export interface SessionOptions {
   /** Hard upper bound for the whole session, including context creation. */
   deadlineMs: number;
+  /**
+   * Session-scoped authorisation: the context authenticates to the egress proxy with these credentials,
+   * so the proxy applies that session's policy to every request of this context (and of no other).
+   */
+  proxyCredentials?: { username: string; password: string };
 }
 
 const CONTEXT_OPTIONS: BrowserContextOptions = {
@@ -101,7 +106,11 @@ export class BrowserManager {
       deadline.catch(() => undefined);
 
       const browser = await Promise.race([this.getBrowser(), deadline]);
-      const pendingContext = browser.newContext(CONTEXT_OPTIONS);
+      const pendingContext = options.proxyCredentials
+        ? this.options.egressProxy
+            .start()
+            .then((server) => browser.newContext({ ...CONTEXT_OPTIONS, proxy: { server, bypass: "<-loopback>", ...options.proxyCredentials } }))
+        : browser.newContext(CONTEXT_OPTIONS);
       try {
         context = await Promise.race([pendingContext, deadline]);
       } catch (error) {

@@ -3,6 +3,7 @@ import type { ExtractionScriptLimits } from "./extraction/browser-scripts.js";
 import type { NavigationLimits } from "./navigation/navigation-discovery.js";
 import { parsePrivateNetworkExceptions } from "./security/ip-policy.js";
 import { parseDomainRule, type NetworkPolicy } from "./security/network-policy.js";
+import type { SessionAuthorisationConfig } from "./security/session-authorisation.js";
 import { loadIntelligenceConfig, type IntelligenceConfig } from "./intelligence/intelligence.config.js";
 import { loadGraphConfig, type GraphConfig } from "./graph/graph.config.js";
 import { loadWorkflowConfig, type WorkflowConfig } from "./workflow/workflow.config.js";
@@ -43,6 +44,8 @@ export interface DiscoveryConfig {
   workflow: WorkflowConfig;
   /** Fixed loopback port for the agent browser's egress proxy; 0 = disabled. */
   agentEgressProxyPort: number;
+  /** Phase 8: per-session authorisation of one public host outside the configured allowlist. Off by default. */
+  sessionAuthorisation: SessionAuthorisationConfig;
 }
 
 /** Resource budget for one multi-page exploration. */
@@ -119,7 +122,13 @@ const environmentSchema = z.object({
   DISCOVERY_EXPLORE_RATE_LIMIT_PER_MINUTE: integer(6, 1, 600),
   // Loopback port of a second egress proxy, with the same network policy, for the conversation agent's
   // browser (Phase 6). 0 disables it.
-  AGENT_EGRESS_PROXY_PORT: integer(0, 0, 65_535)
+  AGENT_EGRESS_PROXY_PORT: integer(0, 0, 65_535),
+  // Phase 8: session-scoped authorisation of a public site the user submits. Opt-in; never applies to IP
+  // literals, reserved names or hosts that resolve to non-public addresses.
+  DISCOVERY_SESSION_AUTHORISATION: boolean(false),
+  DISCOVERY_SESSION_DISCOVERY_TTL_MS: integer(30 * 60_000, 60_000, 2 * 60 * 60_000),
+  DISCOVERY_SESSION_DEMO_TTL_MS: integer(60 * 60_000, 60_000, 4 * 60 * 60_000),
+  DISCOVERY_SESSION_MAX_GRANTS: integer(100, 1, 1_000)
 });
 
 export const DEFAULT_EXTRACTION_LIMITS: ExtractionLimits = {
@@ -258,7 +267,13 @@ export function loadDiscoveryConfig(env: NodeJS.ProcessEnv = process.env): Disco
     intelligence: loadIntelligenceConfigOrThrow(env),
     graph: loadGraphConfigOrThrow(env),
     workflow: wrapConfig(() => loadWorkflowConfig(env)),
-    agentEgressProxyPort: values.AGENT_EGRESS_PROXY_PORT
+    agentEgressProxyPort: values.AGENT_EGRESS_PROXY_PORT,
+    sessionAuthorisation: {
+      enabled: values.DISCOVERY_SESSION_AUTHORISATION,
+      discoveryTtlMs: values.DISCOVERY_SESSION_DISCOVERY_TTL_MS,
+      demoTtlMs: values.DISCOVERY_SESSION_DEMO_TTL_MS,
+      maxGrants: values.DISCOVERY_SESSION_MAX_GRANTS
+    }
   };
 }
 

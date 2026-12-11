@@ -7,6 +7,7 @@ import { DiscoveryError } from "../discovery.errors.js";
 import type { HostResolver } from "../security/dns-guard.js";
 import type { EgressProxy } from "../security/egress-proxy.js";
 import { preflightTarget, toDiscoveryError } from "../session/page-session.js";
+import type { IssuedGrant } from "../security/session-authorisation.js";
 import { resolveBudget, type ExplorationOptions } from "./exploration.schemas.js";
 import type { ExplorationResult } from "./exploration.types.js";
 import { ExplorationRun } from "./exploration-run.js";
@@ -51,7 +52,9 @@ export class ExplorationService {
     rawUrl: string,
     options: ExplorationOptions | undefined,
     signal?: AbortSignal,
-    owner?: string
+    owner?: string,
+    /** Session-scoped authorisation for this exploration (prepare), if its host is not configured. */
+    authorisation?: IssuedGrant | null
   ): Promise<ExplorationResult> {
     const sessionId = randomUUID();
     const startedAt = new Date();
@@ -72,13 +75,16 @@ export class ExplorationService {
         throw error;
       }
 
-      const startUrl = await preflightTarget(rawUrl, this.deps.config.policy, this.deps.resolver);
+      // One policy for every check of this session: preflight, request guard, page checks and (through the
+      // context's proxy credentials) the egress proxy.
+      const config = authorisation ? { ...this.deps.config, policy: authorisation.policy } : this.deps.config;
+      const startUrl = await preflightTarget(rawUrl, config.policy, this.deps.resolver);
       const run = new ExplorationRun(
-        { config: this.deps.config, egressProxy: this.deps.egressProxy },
+        { config, egressProxy: this.deps.egressProxy },
         { sessionId, startUrl, budget: effective, clamped, startedAt, startedPerf, ...(signal ? { signal } : {}) }
       );
       const result = await this.deps.browserManager.withSession(
-        { deadlineMs: effective.timeoutMs + HARD_DEADLINE_HEADROOM_MS },
+        { deadlineMs: effective.timeoutMs + HARD_DEADLINE_HEADROOM_MS, ...(authorisation ? { proxyCredentials: authorisation.credentials } : {}) },
         (context) => run.run(context)
       );
       if (owner !== undefined && this.deps.sessionStore) {

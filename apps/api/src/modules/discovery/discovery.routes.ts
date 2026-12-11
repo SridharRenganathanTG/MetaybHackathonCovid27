@@ -11,6 +11,7 @@ import type { ExplorationService } from "./exploration/exploration.service.js";
 import type { AnalysisService } from "./intelligence/analysis.service.js";
 import type { GraphService } from "./graph/graph.service.js";
 import type { WorkflowService } from "./workflow/workflow.service.js";
+import type { SessionAuthorisationStore } from "./security/session-authorisation.js";
 import { DEMO_READINESS, VERIFICATION_SCOPES } from "./graph/product-graph.types.js";
 import { RISK_LEVELS } from "./intelligence/semantic.schemas.js";
 
@@ -104,7 +105,8 @@ export function createDiscoveryRouter(
   analysis?: { service: AnalysisService; requestsPerMinute: number },
   graph?: { service: GraphService; createPerMinute: number; readPerMinute: number },
   workflows?: { service: WorkflowService; createPerMinute: number },
-  prepare?: { service: PrepareService }
+  prepare?: { service: PrepareService },
+  egress?: { graphs: GraphService; authorisations: SessionAuthorisationStore }
 ): Router {
   const router = Router();
   router.use(createApiKeyGuard(access));
@@ -247,6 +249,32 @@ export function createDiscoveryRouter(
         const workflowId = workflowIdSchema.safeParse(req.params.workflowId);
         if (!workflowId.success) throw invalidRequest(workflowId.error);
         res.status(200).json({ success: true, data: workflows.service.get(graphId, workflowId.data, clientIdentity(req)) });
+      });
+    }
+
+    if (egress) {
+      // Phase 8: a demonstration credential for the egress proxy, for a graph whose host was authorised for
+      // the owner's preparation session. { credential: null } when the host is configured (none needed).
+      router.post("/graph/:graphId/egress-credential", readGate, (req, res) => {
+        const graphId = parseGraphId(req.params.graphId);
+        const owner = clientIdentity(req);
+        const loaded = egress.graphs.load(graphId, owner); // GRAPH_NOT_FOUND for other owners
+        const issued = egress.authorisations.issueDemo(graphId, owner, loaded.product.origin);
+        res.status(200).json({
+          success: true,
+          data: issued
+            ? {
+                credential: { ...issued.credentials, expiresAt: new Date(issued.grant.expiresAt).toISOString() },
+                host: issued.grant.host
+              }
+            : { credential: null }
+        });
+      });
+
+      router.delete("/egress-credential/:grantId", readGate, (req, res) => {
+        const grantId = z.uuid().safeParse(req.params.grantId);
+        if (!grantId.success) throw invalidRequest(grantId.error);
+        res.status(200).json({ success: true, data: { revoked: egress.authorisations.revoke(grantId.data, clientIdentity(req)) } });
       });
     }
   }
