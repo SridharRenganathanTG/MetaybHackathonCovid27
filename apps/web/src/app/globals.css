@@ -602,3 +602,123 @@ h1,
   --color-human: #7c3aed;
   --color-human-soft: rgb(124 58 237 / 0.08);
 }
+
+/* ── Admin dashboard motion ──
+   Panels rise in one after another, charts grow from their baseline, rings draw, numbers count up,
+   and anything that needs a look shakes once (1 s). Reduced motion: everything just appears. */
+@property --mm-n {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+.mm-count {
+  --mm-n: var(--n);
+  counter-reset: n var(--mm-n);
+}
+.mm-count::after {
+  content: counter(n);
+}
+@keyframes mm-adm-count {
+  from {
+    --mm-n: 0;
+  }
+}
+@keyframes mm-adm-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes mm-adm-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes mm-adm-dash {
+  from {
+    stroke-dasharray: 0 400;
+  }
+}
+@keyframes mm-adm-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+@keyframes mm-adm-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes mm-adm-shake {
+  0%,
+  80%,
+  100% {
+    transform: translateX(0);
+  }
+  10%,
+  30%,
+  50%,
+  70% {
+    transform: translateX(-4px) rotate(-2deg);
+  }
+  20%,
+  40%,
+  60% {
+    transform: translateX(4px) rotate(2deg);
+  }
+}
+@keyframes mm-adm-ring {
+  from {
+    box-shadow: 0 0 0 0 rgb(220 38 38 / 0.5);
+  }
+  to {
+    box-shadow: 0 0 0 10px rgb(220 38 38 / 0);
+  }
+}
+@keyframes mm-adm-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.92);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mm-in {
+    animation: mm-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+  .mm-grow-y {
+    transform-origin: bottom;
+    animation: mm-adm-grow-y 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(var(--i, 0) * 18ms + 200ms);
+  }
+  .mm-grow-x {
+    transform-origin: left;
+    animation: mm-adm-grow-x 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(var(--i, 0) * 70ms + 200ms);
+  }
+  .mm-dash {
+    animation: mm-adm-dash 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+  }
+  .mm-pop {
+    animation: mm-adm-pop 0.4s ease-out both;
+    animation-delay: calc(var(--i, 0) * 4ms + 200ms);
+  }
+  .mm-wipe {
+    animation: mm-adm-wipe 1s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both;
+  }
+  .mm-count {
+    animation: mm-adm-count 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  /* Needs a look: one shake plus a red ring, once, ~1 s after it appears */
+  .mm-shake {
+    animation:
+      mm-adm-shake 1s ease-in-out 0.7s 1,
+      mm-adm-ring 1s ease-out 0.7s 1;
+  }
+  .mm-progress {
+    transform-origin: left;
+    animation: mm-adm-progress 2.5s cubic-bezier(0.1, 0.7, 0.2, 1) both;
+  }
+}

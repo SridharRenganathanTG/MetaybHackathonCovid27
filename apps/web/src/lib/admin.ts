@@ -3,9 +3,10 @@ import { cookies } from "next/headers";
 import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { agentHeaders } from "@/lib/access";
 import { ADMIN_COOKIE } from "@/lib/server/admin-request";
 import { verifyJwt } from "@/lib/server/auth";
-import { adminRead } from "@/lib/server/data";
+import { type AdminFilters, adminRead } from "@/lib/server/data";
 
 export { ADMIN_COOKIE };
 
@@ -94,11 +95,11 @@ export const DemoDetail = z.object({
  * Read an admin path (see adminRead) and validate it with the schema. null = not logged in (no cookie, or the
  * token expired). A missing demo shows the not-found page.
  */
-export async function adminFetch<T extends z.ZodType>(path: string, schema: T): Promise<z.infer<T> | null> {
+export async function adminFetch<T extends z.ZodType>(path: string, schema: T, filters?: AdminFilters): Promise<z.infer<T> | null> {
   const token = (await cookies()).get(ADMIN_COOKIE)?.value;
   await io(); // the expiry check reads the clock: request time, not prerender
   if (!verifyJwt(token)) return null;
-  const raw = await adminRead(path);
+  const raw = await adminRead(path, filters);
   if (raw == null) notFound();
   // Through JSON, so dates become ISO strings exactly as the /api/v1/admin routes send them.
   return schema.parse(JSON.parse(JSON.stringify(raw)));
@@ -109,3 +110,24 @@ export const ist = (iso: string | null | undefined) =>
   iso
     ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })
     : "—";
+
+const Slot = z.object({ start: z.string(), end: z.string() });
+export const Availability = z.discriminatedUnion("enabled", [
+  z.object({ enabled: z.literal(false) }),
+  z.object({ enabled: z.literal(true), calendar: z.string(), timeZone: z.string(), busy: z.array(Slot) }),
+]);
+
+/**
+ * The team calendar's busy times, from the agent (it holds the Google Calendar credentials).
+ * { enabled: false } = calendar not set up on the agent; null = agent or calendar not reachable.
+ */
+export async function teamAvailability(from: Date, to: Date) {
+  const url = `${process.env.AGENT_URL ?? "http://localhost:4100"}/availability?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`;
+  try {
+    const res = await fetch(url, { headers: agentHeaders(), cache: "no-store", signal: AbortSignal.timeout(8000) });
+    const parsed = res.ok ? Availability.safeParse(await res.json()) : null;
+    return parsed?.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}

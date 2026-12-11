@@ -1,9 +1,32 @@
 // Demos, conversations and bookings in Postgres, plus the admin reads. Server only.
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, type AnyColumn, asc, desc, eq, gte, ilike, lte, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
 import { badTags, goodTags } from "@/lib/demo/report";
 import { bookings, demoFeedback, demoMessages, demos, messageKind, speaker } from "./db/schema";
+
+/** Admin list filters, from the page's or the API's query string. A bad value is dropped, not an error. */
+export const AdminFilters = z.object({
+  q: z.string().trim().max(200).optional().catch(undefined),
+  from: z.iso.date().optional().catch(undefined),
+  to: z.iso.date().optional().catch(undefined),
+  product: z.string().trim().max(200).optional().catch(undefined),
+  mode: z.enum(["solo", "assisted"]).optional().catch(undefined),
+  rating: z.coerce.number().int().min(1).max(5).optional().catch(undefined),
+});
+export type AdminFilters = z.infer<typeof AdminFilters>;
+
+// Free-text search is a case-insensitive "contains"; %, _ and \ in it are matched literally.
+const contains = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+// Date filters are whole days in India time.
+const dayStart = (d: string) => new Date(`${d}T00:00:00+05:30`);
+const dayEnd = (d: string) => new Date(`${d}T23:59:59.999+05:30`);
+/** Conditions for the text search across `cols` and the date range on `at`; and() skips the unset ones. */
+const textAndDates = (f: AdminFilters, cols: AnyColumn[], at: AnyColumn) => [
+  f.q ? or(...cols.map((c) => ilike(c, contains(f.q!)))) : undefined,
+  f.from ? gte(at, dayStart(f.from)) : undefined,
+  f.to ? lte(at, dayEnd(f.to)) : undefined,
+];
 
 // Demo id = the agent session id the call page already uses.
 export const DemoId = z.string().regex(/^[\w-]{1,100}$/, "Bad demo id");
@@ -91,8 +114,8 @@ export function summariseFeedback(rows: { rating: number; tags: string[] }[], de
   };
 }
 
-/** Every feedback with who gave it, newest first, plus the summary. */
-async function feedbackList() {
+/** Every feedback with who gave it, newest first, plus the summary of the matching rows. */
+async function feedbackList(f: AdminFilters = {}) {
   const [rows, total] = await Promise.all([
     db()
       .select({
@@ -108,6 +131,13 @@ async function feedbackList() {
       })
       .from(demoFeedback)
       .leftJoin(demos, eq(demos.id, demoFeedback.demoId))
+      .where(
+        and(
+          ...textAndDates(f, [demoFeedback.comment, demos.name, demos.email, demos.company, demos.productName], demoFeedback.at),
+          f.rating ? eq(demoFeedback.rating, f.rating) : undefined,
+          f.product ? eq(demos.productName, f.product) : undefined,
+        ),
+      )
       .orderBy(desc(demoFeedback.at)),
     db()
       .execute<{ n: number }>(sql`select count(*)::int as n from (select id from demos union select demo_id from demo_messages) x`)
@@ -147,9 +177,17 @@ export async function saveBooking(b: z.infer<typeof BookingBody>) {
 export const transcript = (demoId: string) =>
   db().select().from(demoMessages).where(eq(demoMessages.demoId, demoId)).orderBy(asc(demoMessages.at), asc(demoMessages.id));
 
-/** Clients merged by email across demos and bookings, most recently seen first. */
-async function clients() {
-  const [d, b] = await Promise.all([db().select().from(demos), db().select().from(bookings)]);
+/** Clients merged by email across demos and bookings, most recently seen first. Dates filter on last seen. */
+async function clients(f: AdminFilters = {}) {
+  const match = (t: typeof demos | typeof bookings) =>
+    and(
+      f.q ? or(ilike(t.name, contains(f.q)), ilike(t.email, contains(f.q)), ilike(t.company, contains(f.q))) : undefined,
+      f.product ? eq(t.productName, f.product) : undefined,
+    );
+  const [d, b] = await Promise.all([
+    db().select().from(demos).where(match(demos)),
+    db().select().from(bookings).where(match(bookings)),
+  ]);
   const rows = [
     ...d.map((r) => ({ ...r, first: r.createdAt, last: r.updatedAt, kind: "demos" as const })),
     ...b.map((r) => ({ ...r, first: r.createdAt, last: r.createdAt, kind: "bookings" as const })),
@@ -167,11 +205,53 @@ async function clients() {
     c.lastSeen = r.last;
     out.set(email, c);
   }
-  return [...out.values()].reverse();
+  return [...out.values()]
+    .filter((c) => (!f.from || c.lastSeen >= dayStart(f.from)) && (!f.to || c.lastSeen <= dayEnd(f.to)))
+    .reverse();
 }
 
-/** Every demo (with or without client details) with its message count, most recent activity first. */
-async function demoList() {
+/** Every scheduled demo, latest meeting first. Search covers who, product, goal and owner; dates filter on the meeting. */
+const bookingList = (f: AdminFilters = {}) =>
+  db()
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        ...textAndDates(
+          f,
+          [bookings.name, bookings.email, bookings.company, bookings.productName, bookings.goal, bookings.ownerName, bookings.department],
+          bookings.start,
+        ),
+        f.mode ? eq(bookings.mode, f.mode) : undefined,
+        f.product ? eq(bookings.productName, f.product) : undefined,
+      ),
+    )
+    .orderBy(desc(bookings.start));
+
+/** Product names seen in demos or bookings, for the product filter. */
+async function productNames() {
+  const { rows } = await db().execute<{ name: string }>(
+    sql`select product_name as name from demos where product_name <> '' union select product_name from bookings where product_name <> '' order by 1`,
+  );
+  return rows.map((r) => r.name);
+}
+
+/**
+ * Every demo (with or without client details) with its message count, most recent activity first.
+ * The text search also looks inside the conversation, so "pricing" finds every demo where it came up.
+ */
+async function demoList(f: AdminFilters = {}) {
+  const p = f.q && contains(f.q);
+  const when = sql`coalesce(d.created_at, m.last_at)`;
+  const where = [
+    p &&
+      sql`(d.name ilike ${p} or d.email ilike ${p} or d.company ilike ${p} or d.product_name ilike ${p}
+        or exists (select 1 from demo_messages x where x.demo_id = coalesce(d.id, m.demo_id) and x.text ilike ${p}))`,
+    f.product && sql`d.product_name = ${f.product}`,
+    f.rating && sql`f.rating = ${f.rating}`,
+    f.from && sql`${when} >= ${dayStart(f.from).toISOString()}`,
+    f.to && sql`${when} <= ${dayEnd(f.to).toISOString()}`,
+  ].filter((c): c is SQL => !!c);
   const { rows } = await db().execute(sql`
     select coalesce(d.id, m.demo_id) as id, d.name, d.email, d.company,
       d.product_url as "productUrl", d.product_name as "productName", d.created_at as "createdAt",
@@ -179,6 +259,7 @@ async function demoList() {
     from demos d
     full outer join (select demo_id, count(*) as messages, max(at) as last_at from demo_messages group by demo_id) m on m.demo_id = d.id
     left join demo_feedback f on f.demo_id = coalesce(d.id, m.demo_id)
+    ${where.length ? sql`where ${sql.join(where, sql` and `)}` : sql``}
     order by greatest(d.updated_at, m.last_at) desc nulls last`);
   // Raw SQL returns timestamps as Postgres text; send ISO like the rest.
   const iso = (t: unknown) => (t ? new Date(t as string).toISOString() : null);
@@ -198,17 +279,18 @@ async function demoDetail(id: string) {
 }
 
 /**
- * The admin reads, by path: /clients, /bookings, /demos, /demos/<id>, /feedback. undefined = no such path, null = not found.
- * Used by the /api/v1/admin routes and the /admin pages.
+ * The admin reads, by path: /clients, /bookings, /demos, /demos/<id>, /feedback, /products. undefined = no such path,
+ * null = not found. Lists take AdminFilters. Used by the /api/v1/admin routes and the /admin pages.
  */
-export async function adminRead(path: string) {
+export async function adminRead(path: string, f: AdminFilters = {}) {
   const [what, id, ...rest] = path.split("/").filter(Boolean);
   if (rest.length) return undefined;
-  if (what === "clients" && !id) return clients();
-  if (what === "bookings" && !id) return db().select().from(bookings).orderBy(desc(bookings.start));
-  if (what === "demos" && !id) return demoList();
+  if (what === "clients" && !id) return clients(f);
+  if (what === "bookings" && !id) return bookingList(f);
+  if (what === "demos" && !id) return demoList(f);
   if (what === "demos" && id) return DemoId.safeParse(id).success ? demoDetail(id) : null;
-  if (what === "feedback" && !id) return feedbackList();
+  if (what === "feedback" && !id) return feedbackList(f);
+  if (what === "products" && !id) return productNames();
   return undefined;
 }
 
