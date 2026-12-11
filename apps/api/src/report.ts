@@ -60,7 +60,7 @@ const EXTRA_BODY = JSON.parse(process.env.LLM_EXTRA_BODY || (/nemotron/i.test(pr
 
 const PROMPT = `You analyse a recorded product demo call between an AI demo agent, a prospect, and sometimes a human colleague.
 Each line is "[messageId] speaker: text". Reply with ONLY a JSON object, no prose, no code fences:
-{"summary": string (3-5 sentences for the product team),
+{"summary": string (3-5 sentences for the product team; refer to people by name or as "they", never guess gender),
  "questions": [{"messageId": number, "text": string}]  // every real question or request the PROSPECT made, rephrased briefly
  "confusion": [{"messageId": number, "reason": string}] // PROSPECT lines where they seemed confused, lost, repeated themselves, or the agent failed them
  "productFeedback": [string]} // short, concrete takeaways for the product team (missing features, unclear UI, pricing concerns)`;
@@ -87,18 +87,27 @@ export async function analyse(report: Report, rows: Row[]): Promise<Report> {
     if (!parsed.success) throw new Error(z.prettifyError(parsed.error));
     const byId = new Map(rows.map((r) => [r.id, r]));
     const prospectLine = (id: number) => (byId.get(id)?.speaker === "prospect" ? byId.get(id) : undefined);
+    // The model sometimes skips obvious lines, so keyword hits it missed are kept too.
+    const merge = <T extends { messageId: number; at: Date }>(fromLlm: T[], heuristic: T[]) =>
+      [...fromLlm, ...heuristic.filter((h) => !fromLlm.some((l) => l.messageId === h.messageId))].sort((a, b) => a.at.getTime() - b.at.getTime() || a.messageId - b.messageId);
     return {
       ...report,
       summary: parsed.data.summary,
       productFeedback: parsed.data.productFeedback,
-      questions: parsed.data.questions.flatMap((q) => {
-        const r = prospectLine(q.messageId);
-        return r ? [{ messageId: r.id, at: r.at, text: q.text }] : [];
-      }),
-      confusion: parsed.data.confusion.flatMap((c) => {
-        const r = prospectLine(c.messageId);
-        return r ? [{ messageId: r.id, at: r.at, text: r.text, reason: c.reason }] : [];
-      }),
+      questions: merge(
+        parsed.data.questions.flatMap((q) => {
+          const r = prospectLine(q.messageId);
+          return r ? [{ messageId: r.id, at: r.at, text: q.text }] : [];
+        }),
+        report.questions,
+      ),
+      confusion: merge(
+        parsed.data.confusion.flatMap((c) => {
+          const r = prospectLine(c.messageId);
+          return r ? [{ messageId: r.id, at: r.at, text: r.text, reason: c.reason }] : [];
+        }),
+        report.confusion,
+      ),
       analysedBy: "llm",
     };
   } catch (err) {
