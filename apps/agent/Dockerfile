@@ -8,7 +8,6 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/agent/package.json apps/agent/
 COPY apps/web/package.json apps/web/
-COPY apps/api/package.json apps/api/
 RUN npm ci --workspace=apps/agent --no-audit --no-fund
 
 # Chrome's headless shell (about half the memory of full Chrome) and its system libraries. MCP's own installer,
