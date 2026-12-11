@@ -34,7 +34,8 @@ export type DemoEvent =
   /** A new picture of the agent's browser, base64 JPEG (live agent only, fallback when LiveKit is off). */
   | { type: "screen.frame"; data: string }
   /** The agent's browser as LiveKit video (its screen share). null when it stops. */
-  | { type: "screen.video"; stream: MediaStream | null }
+  /** `by`: a teammate's name when they share their own screen instead of MetaMate's browser. */
+  | { type: "screen.video"; stream: MediaStream | null; by?: string }
   /** What the prospect is saying right now, before they finish (live agent only). */
   | { type: "prospect.hearing"; text: string }
   /** The prospect finished speaking (live agent only). at: when they started, for speaking order. */

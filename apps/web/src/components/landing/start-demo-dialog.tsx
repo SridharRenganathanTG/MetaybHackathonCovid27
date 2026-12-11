@@ -36,6 +36,8 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [form, setForm] = useState({ name: "", email: "", company: "", url: "" });
   const [error, setError] = useState<string | null>(null);
+  // Step 1: how they want the demo. Step 2: their details.
+  const [kind, setKind] = useState<"metamate" | "specialist" | null>(null);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -45,8 +47,15 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     const url = normalizeUrl(form.url);
     if (!url) return setError("Enter your product's website, like https://your-product.com");
+    const details = { name: form.name.trim(), email: form.email.trim(), company: form.company.trim(), url };
+    if (kind === "specialist") {
+      // With a specialist: pick a time when someone is free (their details carry over).
+      rememberProspect(details);
+      window.location.assign("/demo/schedule?mode=assisted");
+      return;
+    }
     const id = Date.now().toString(36);
-    saveProspect(id, { name: form.name.trim(), email: form.email.trim(), company: form.company.trim(), url });
+    saveProspect(id, details);
     // A full page load (not a client-side push), so the open dialog can't leave the next page blocked.
     window.location.assign(
       `/demo/${id}?url=${encodeURIComponent(url)}&name=${encodeURIComponent(nameFromUrl(url))}&ready=1`,
@@ -75,8 +84,20 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
       <form onSubmit={submit} className="flex flex-col gap-4 p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-xl font-semibold">Start your live demo</h2>
-            <p className="mt-1 text-sm text-muted">MetaMate will walk you through the product and answer as you go.</p>
+            <h2 className="text-xl font-semibold">
+              {kind === null
+                ? "How would you like your demo?"
+                : kind === "metamate"
+                  ? "Start your live demo"
+                  : "Book a demo with a specialist"}
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {kind === null
+                ? "Either way, MetaMate runs the walkthrough."
+                : kind === "metamate"
+                  ? "MetaMate will walk you through the product and answer as you go."
+                  : "Next, pick a time when someone from our team is free."}
+            </p>
           </div>
           <button
             type="button"
@@ -88,81 +109,108 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label>
-            <span className="text-xs text-subtle">Your name</span>
-            <input
-              required
-              autoFocus
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className={input}
-            />
-          </label>
-          <label>
-            <span className="text-xs text-subtle">Work email</span>
-            <input
-              required
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              className={input}
-            />
-          </label>
-          <label className="sm:col-span-2">
-            <span className="text-xs text-subtle">Company</span>
-            <input
-              required
-              value={form.company}
-              onChange={(e) => setForm({ ...form, company: e.target.value })}
-              className={input}
-            />
-          </label>
-          <label className="sm:col-span-2">
-            <span className="flex items-center justify-between text-xs text-subtle">
-              Product website
+        {kind === null ? (
+          <div className="grid gap-3">
+            {(
+              [
+                [
+                  "metamate",
+                  "MetaMate demo, now",
+                  "A live, guided walkthrough that starts right away. Bring in a person any time.",
+                ],
+                [
+                  "specialist",
+                  "With a specialist",
+                  "Book a time when someone from our team can join the call with MetaMate.",
+                ],
+              ] as const
+            ).map(([value, title, text]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setKind(value)}
+                className="cursor-pointer rounded-2xl border border-line bg-canvas p-4 text-left transition hover:border-brand hover:shadow-glow"
+              >
+                <div className="flex items-center justify-between font-semibold">
+                  {title}
+                  <span className="text-brand-light">→</span>
+                </div>
+                <div className="mt-0.5 text-sm text-muted">{text}</div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>
+                <span className="text-xs text-subtle">Your name</span>
+                <input
+                  required
+                  autoFocus
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  className={input}
+                />
+              </label>
+              <label>
+                <span className="text-xs text-subtle">Work email</span>
+                <input
+                  required
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  className={input}
+                />
+              </label>
+              <label className="sm:col-span-2">
+                <span className="text-xs text-subtle">Company</span>
+                <input
+                  required
+                  value={form.company}
+                  onChange={(e) => setForm({ ...form, company: e.target.value })}
+                  className={input}
+                />
+              </label>
+              <label className="sm:col-span-2">
+                <span className="flex items-center justify-between text-xs text-subtle">
+                  Product website
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, url: `${window.location.origin}/stockpilot/dashboard` })}
+                    className="cursor-pointer font-medium text-brand-light hover:underline"
+                  >
+                    Try our sample app
+                  </button>
+                </span>
+                <input
+                  required
+                  value={form.url}
+                  placeholder="https://your-product.com"
+                  onChange={(e) => {
+                    setForm({ ...form, url: e.target.value });
+                    setError(null);
+                  }}
+                  className={cn(input, error && "border-danger")}
+                />
+              </label>
+            </div>
+
+            {error && <p className="-mt-2 text-sm text-danger">{error}</p>}
+
+            <div className="flex items-center justify-between gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => setForm({ ...form, url: `${window.location.origin}/stockpilot/dashboard` })}
-                className="cursor-pointer font-medium text-brand-light hover:underline"
+                onClick={() => setKind(null)}
+                className="cursor-pointer text-sm text-muted hover:text-fg"
               >
-                Try our sample app
+                ← Back
               </button>
-            </span>
-            <input
-              required
-              value={form.url}
-              placeholder="https://your-product.com"
-              onChange={(e) => {
-                setForm({ ...form, url: e.target.value });
-                setError(null);
-              }}
-              className={cn(input, error && "border-danger")}
-            />
-          </label>
-        </div>
-
-        {error && <p className="-mt-2 text-sm text-danger">{error}</p>}
-
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <a
-            href="/demo/schedule"
-            onClick={() =>
-              rememberProspect({
-                name: form.name.trim(),
-                email: form.email.trim(),
-                company: form.company.trim(),
-                url: normalizeUrl(form.url) ?? undefined,
-              })
-            }
-            className="text-sm text-muted hover:text-fg"
-          >
-            Schedule for later instead
-          </a>
-          <Button type="submit" size="lg">
-            Start demo
-          </Button>
-        </div>
+              <Button type="submit" size="lg">
+                {kind === "specialist" ? "Choose a time" : "Start demo"}
+              </Button>
+            </div>
+          </>
+        )}
       </form>
     </dialog>
   );

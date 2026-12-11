@@ -3,7 +3,6 @@ import { HeroBackdrop } from "@/components/brand/hero-backdrop";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { StartDemoButton } from "@/components/landing/start-demo-dialog";
 import { Badge } from "@/components/ui/badge";
-import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
 const steps = [
@@ -81,9 +80,6 @@ export default function Home() {
 
               <div className="mm-rise mt-7 flex flex-col gap-3 sm:flex-row [animation-delay:0.95s]">
                 <StartDemoButton size="lg">Start a demo</StartDemoButton>
-                <ButtonLink href="/demo/schedule" variant="secondary" size="lg">
-                  Schedule for later
-                </ButtonLink>
               </div>
             </div>
 

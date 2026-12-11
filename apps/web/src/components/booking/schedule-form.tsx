@@ -14,7 +14,8 @@ type Slot = { start: number; status: "free" | "booked" | "busy"; free: string[] 
 /** Book a demo for later: just MetaMate, or MetaMate plus a specialist whose calendar is free. */
 export function ScheduleForm() {
   const router = useRouter();
-  const [mode, setMode] = useState<"solo" | "assisted">("assisted");
+  // Scheduling is only for demos with a specialist; a MetaMate-only demo starts right away instead.
+  const mode = "assisted" as const;
   const [department, setDepartment] = useState<Department>("sales");
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [day, setDay] = useState<string | null>(null);
@@ -87,35 +88,12 @@ export function ScheduleForm() {
           </ButtonLink>
         </div>
       </div>
-      <h1 className="mt-8 text-3xl font-semibold tracking-tight">Schedule a demo</h1>
+      <h1 className="mt-8 text-3xl font-semibold tracking-tight">Book a demo with a specialist</h1>
       <p className="mt-1 text-muted">
-        Pick a time. MetaMate runs the walkthrough; add a specialist if you want one there.
+        Pick a time when someone from our team is free. MetaMate runs the walkthrough and they join the same call.
       </p>
 
       <form onSubmit={book} className="mt-6 flex flex-col gap-5">
-        {/* How */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(
-            [
-              ["solo", "Just MetaMate", "A guided walkthrough at any time that suits you."],
-              ["assisted", "MetaMate + a specialist", "Someone from our team joins and steps in when needed."],
-            ] as const
-          ).map(([value, title, text]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setMode(value)}
-              className={cn(
-                "cursor-pointer rounded-2xl border bg-canvas p-4 text-left transition",
-                mode === value ? "border-brand shadow-glow" : "border-line hover:border-line-strong",
-              )}
-            >
-              <div className="font-semibold">{title}</div>
-              <div className="mt-0.5 text-sm text-muted">{text}</div>
-            </button>
-          ))}
-        </div>
-
         {mode === "assisted" && (
           <label>
             <span className="text-xs text-subtle">Who should join?</span>

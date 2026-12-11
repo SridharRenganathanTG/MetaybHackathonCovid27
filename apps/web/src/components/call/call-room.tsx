@@ -64,6 +64,8 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const [shown, setShown] = useState<string[]>([]);
   const handoffLog = useRef<CallReport["handoff"]>(undefined);
   const reportSaved = useRef(false);
+  // Set while a teammate shares their own screen (it replaces MetaMate's browser on the stage)
+  const [screenBy, setScreenBy] = useState<string | null>(null);
   // Who asked for the demo (from the "Start a demo" popup), for the start screen, the brief and the report
   const [prospect, setProspect] = useState<Prospect | null>(null);
   const prospectRef = useRef<Prospect | null>(null);
@@ -212,6 +214,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           break;
         case "screen.video":
           setVideo(e.stream);
+          setScreenBy(e.by ?? null);
           if (e.stream) setReady(true);
           break;
         case "prospect.hearing":
@@ -577,12 +580,18 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-5">
             <div className="flex min-w-0 items-center gap-2.5">
               <MonitorIcon />
-              <span className="truncate font-semibold">MetaMate shared screen · Live product walkthrough</span>
+              <span className="truncate font-semibold">
+                {screenBy
+                  ? `${screenBy}'s screen · Shared by your specialist`
+                  : "MetaMate shared screen · Live product walkthrough"}
+              </span>
             </div>
             <span className="flex shrink-0 items-center gap-2 rounded-lg border border-brand/25 bg-brand-soft px-2.5 py-1 text-xs">
               <span className={cn("size-2 rounded-full", ended ? "bg-subtle" : "animate-pulse bg-success")} />
               <span className="font-semibold tracking-wide text-brand-light uppercase">Live</span>
-              <span className="max-w-48 truncate text-muted">{actionLabel ?? "MetaMate navigating"}</span>
+              <span className="max-w-48 truncate text-muted">
+                {screenBy ? `${screenBy} presenting` : (actionLabel ?? "MetaMate navigating")}
+              </span>
             </span>
           </div>
 
