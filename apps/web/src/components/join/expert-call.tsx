@@ -52,7 +52,17 @@ export function ExpertCall({
     (async () => {
       try {
         const { Room, RoomEvent, Track } = await import("livekit-client");
-        const res = await fetch(`/api/token?${new URLSearchParams({ room: roomFor(sessionId), name })}`);
+        // The team's invite carries #expert=<escalationId>&key=<key> (from the agent). Only with it may this
+        // page publish camera and microphone; /api/token checks the key with the agent. The fragment never
+        // reaches a server log; the key travels as a header. Without it the call is watch-only.
+        const hash = new URLSearchParams(window.location.hash.slice(1));
+        const expert = hash.get("expert");
+        const key = hash.get("key");
+        const auth = expert && key ? { expert, key } : null;
+        const res = await fetch(
+          `/api/token?${new URLSearchParams({ room: roomFor(sessionId), name, ...(auth ? { expert: auth.expert } : {}) })}`,
+          auth ? { headers: { "x-expert-key": auth.key } } : undefined,
+        );
         const body = (await res.json().catch(() => ({}))) as {
           token?: string;
           serverUrl?: string;
@@ -96,6 +106,13 @@ export function ExpertCall({
         setProspectHere([...room.remoteParticipants.values()].some(isProspect));
         setState("live");
 
+        if (!auth) {
+          // A plain /join link: watch and listen only.
+          setMicOn(false);
+          setCamOn(false);
+          setError("This link is watch-only. Use the invite link from your email to speak in the call.");
+          return;
+        }
         if (startMic) {
           await room.localParticipant.setMicrophoneEnabled(true, {
             echoCancellation: true,
@@ -186,6 +203,9 @@ export function ExpertCall({
         <p className="rounded-xl border border-danger/30 bg-canvas p-3 text-sm text-danger">
           Couldn&apos;t join the call: {error}
         </p>
+      )}
+      {state === "live" && error && (
+        <p className="rounded-xl border border-line bg-canvas p-3 text-sm text-muted">{error}</p>
       )}
 
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_20rem]">

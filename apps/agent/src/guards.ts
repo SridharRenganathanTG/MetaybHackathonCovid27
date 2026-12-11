@@ -75,11 +75,13 @@ export const addressedRequest = (text: string) => {
 export const snapshotLine = (snapshot: string, ref: string) =>
 	snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))?.trim();
 
-/** Models often echo the snapshot syntax ("[ref=e8]", "ref=e8", "Add [ref=e8]"); reduce it to the bare ref. */
-export const refOf = (target: string) => /\bref=((?:f\d+)?e\d+)\b/.exec(target)?.[1] ?? target.trim();
-
-/** An element ref: "e12", or "f4e20" for one inside an iframe (frame 4), e.g. an embedded login form. */
-export const REF = /^(?:f\d+)?e\d+$/;
+/**
+ * Models often echo the snapshot syntax ("[ref=e8]", "ref=e8", "Add [ref=e8]"); reduce it to the bare ref.
+ * Refs are "e8", or frame-prefixed like "f1e8" in newer Playwright MCP snapshots. The format check is only a
+ * first filter: a ref is accepted only if it is on a line of the latest snapshot (snapshotLine).
+ */
+export const REF = /^[a-z]\w{0,15}$/i;
+export const refOf = (target: string) => /\bref=([a-z]\w{0,15})\b/i.exec(target)?.[1] ?? target.trim();
 
 /** If acting on this element is irreversible, the label that matched and whether it is never allowed or needs a yes. */
 export function riskyTarget(args: Record<string, unknown>, snapshot: string): { label: string; kind: 'blocked' | 'confirm' } | undefined {
@@ -148,4 +150,25 @@ export async function checkInput(text: string, signal?: AbortSignal): Promise<{ 
 	} catch (e) {
 		return { verdict: 'unknown', error: (e as Error).message };
 	}
+}
+
+/** A sentence saying a person has joined, is joining or is on the way. */
+const JOIN_CLAIM = /\b(?:(?:is|are|will be)\s+(?:now\s+)?(?:joining|on (?:their|his|her|the|its) way|coming (?:in|over|to join))|(?:'s|'re)\s+(?:now\s+)?(?:joining|on (?:their|his|her|the|its) way)|(?:has|have|'s|'ve)\s+(?:now\s+|just\s+)?joined|will\s+(?:now\s+)?join|joining\s+(?:us|the call|now|shortly|in a moment))\b/i;
+const JOIN_CLAIM_REPLACEMENT = "I've asked a colleague to follow up on this.";
+
+/**
+ * No collaboration service confirms that anyone joins a call, so MetaMate may never say a person has
+ * joined or is joining. Each such sentence becomes one honest line (said once).
+ */
+export function withoutJoinClaims(text: string): string {
+	if (!JOIN_CLAIM.test(text)) return text;
+	const sentences = text.match(/[^.!?]+[.!?]*\s*/g) ?? [text];
+	let replaced = false;
+	const kept = sentences.filter((s) => {
+		if (!JOIN_CLAIM.test(s)) return true;
+		if (replaced) return false;
+		replaced = true;
+		return true;
+	});
+	return kept.map((s) => (JOIN_CLAIM.test(s) ? `${JOIN_CLAIM_REPLACEMENT} ` : s)).join('').trim();
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Logo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -12,8 +12,6 @@ import { departmentLabel } from "@/lib/demo/types";
 export function CallReportView({ sessionId }: { sessionId: string }) {
   const [report, setReport] = useState<CallReport | null>(null);
   const [sample, setSample] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [showAll, setShowAll] = useState(false);
 
   // Saved in this browser when the call ended; otherwise show a sample so the page is never empty.
   useEffect(() => {
@@ -24,11 +22,82 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
 
   if (!report) return <div className="p-10 text-center text-muted">Loading the report…</div>;
 
+  return (
+    <div className="mx-auto max-w-5xl px-6 py-8 print:py-0">
+      <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <Logo />
+        <div className="flex gap-2">
+          <ReportActions report={report} />
+          <ButtonLink href="/demo/new">Start another demo</ButtonLink>
+        </div>
+      </header>
+
+      {sample && (
+        <p className="mt-6 rounded-xl border border-warning/30 bg-canvas/80 px-4 py-2 text-sm text-warning print:hidden">
+          No saved call was found in this browser, so this is a sample report.
+        </p>
+      )}
+
+      <ReportBody report={report} />
+    </div>
+  );
+}
+
+// India time, like the rest of the app (and the same on the server and in the browser).
+const when = (at: number) =>
+  new Date(at).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+/** Copy summary and Save as PDF. */
+export function ReportActions({ report }: { report: CallReport }) {
+  const [copied, setCopied] = useState(false);
+
+  function copySummary() {
+    const r = analyze(report);
+    const text = [
+      `${report.product} demo — ${when(report.startedAt)}`,
+      `Interest: ${r.label} (${r.score}/100)`,
+      "",
+      r.summary,
+      "",
+      "Next steps:",
+      ...r.nextSteps.map((s) => `• ${s}`),
+      ...(report.feedback
+        ? [
+            "",
+            `Prospect feedback: ${report.feedback.rating}/5${report.feedback.tags.length ? ` (${report.feedback.tags.join(", ")})` : ""}`,
+            ...(report.feedback.comment ? [`“${report.feedback.comment}”`] : []),
+          ]
+        : []),
+    ].join("\n");
+    void navigator.clipboard?.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <>
+      <Button variant="secondary" onClick={copySummary}>
+        {copied ? "Copied" : "Copy summary"}
+      </Button>
+      <Button variant="secondary" onClick={() => window.print()}>
+        Save as PDF
+      </Button>
+    </>
+  );
+}
+
+/**
+ * The report itself: headline numbers, timeline, summary, questions, transcript, feedback, next steps.
+ * `transcript` replaces the plain transcript (the admin page shows its chat view there).
+ */
+export function ReportBody({ report, transcript }: { report: CallReport; transcript?: ReactNode }) {
   const r = analyze(report);
-  const date = new Date(report.startedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  const date = when(report.startedAt);
   const shown = [...new Set(report.shown)];
-  const transcript = report.lines.filter((l) => l.text.trim());
-  const visible = showAll ? transcript : transcript.slice(0, 8);
   // The question that made MetaMate bring someone in: same words, or else the last one asked before the handoff.
   const h = report.handoff;
   const escalatedId = h
@@ -42,49 +111,8 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
   const answeredByAi = r.questions.length - escalated;
   const scoreTone = r.label === "Hot" ? "text-human" : r.label === "Warm" ? "text-warning" : "text-muted";
 
-  function copySummary() {
-    const text = [
-      `${report!.product} demo — ${date}`,
-      `Interest: ${r.label} (${r.score}/100)`,
-      "",
-      r.summary,
-      "",
-      "Next steps:",
-      ...r.nextSteps.map((s) => `• ${s}`),
-      ...(report!.feedback
-        ? [
-            "",
-            `Prospect feedback: ${report!.feedback.rating}/5${report!.feedback.tags.length ? ` (${report!.feedback.tags.join(", ")})` : ""}`,
-            ...(report!.feedback.comment ? [`“${report!.feedback.comment}”`] : []),
-          ]
-        : []),
-    ].join("\n");
-    void navigator.clipboard?.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
-
   return (
-    <div className="mx-auto max-w-5xl px-6 py-8 print:py-0">
-      <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <Logo />
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={copySummary}>
-            {copied ? "Copied" : "Copy summary"}
-          </Button>
-          <Button variant="secondary" onClick={() => window.print()}>
-            Save as PDF
-          </Button>
-          <ButtonLink href="/demo/new">Start another demo</ButtonLink>
-        </div>
-      </header>
-
-      {sample && (
-        <p className="mt-6 rounded-xl border border-warning/30 bg-canvas/80 px-4 py-2 text-sm text-warning print:hidden">
-          No saved call was found in this browser, so this is a sample report.
-        </p>
-      )}
-
+    <>
       <div className="mt-8">
         <Badge tone="brand" dot>
           Call report by MetaMate
@@ -160,38 +188,7 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
             )}
           </Section>
 
-          <Section title="Transcript">
-            <div className="flex flex-col gap-3">
-              {visible.map((l) =>
-                l.speaker === "system" ? (
-                  <div key={l.id} className="text-center text-xs text-subtle">
-                    — {l.text} · {clock(l.at - report.startedAt)} —
-                  </div>
-                ) : (
-                  <div key={l.id} className="flex gap-3">
-                    <span
-                      className={cn(
-                        "w-20 shrink-0 text-sm font-medium",
-                        l.speaker === "agent" ? "text-brand-light" : l.speaker === "human" ? "text-human" : "text-fg",
-                      )}
-                    >
-                      {l.speaker === "prospect" ? "Prospect" : l.name}
-                    </span>
-                    <span className="text-sm leading-6 text-muted">{l.text}</span>
-                  </div>
-                ),
-              )}
-            </div>
-            {transcript.length > 8 && (
-              <button
-                type="button"
-                onClick={() => setShowAll((s) => !s)}
-                className="mt-4 cursor-pointer text-sm font-medium text-brand-light print:hidden"
-              >
-                {showAll ? "Show less" : `Show all ${transcript.length} lines`}
-              </button>
-            )}
-          </Section>
+          {transcript ?? <TranscriptSection report={report} />}
         </div>
 
         <div className="flex flex-col gap-6">
@@ -266,7 +263,47 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
       <p className="mt-10 text-center text-xs text-subtle">
         Interest is worked out from the call: questions asked, time spent, buying signals, handoffs and their rating.
       </p>
-    </div>
+    </>
+  );
+}
+
+function TranscriptSection({ report }: { report: CallReport }) {
+  const [showAll, setShowAll] = useState(false);
+  const transcript = report.lines.filter((l) => l.text.trim());
+  const visible = showAll ? transcript : transcript.slice(0, 8);
+  return (
+    <Section title="Transcript">
+      <div className="flex flex-col gap-3">
+        {visible.map((l) =>
+          l.speaker === "system" ? (
+            <div key={l.id} className="text-center text-xs text-subtle">
+              — {l.text} · {clock(l.at - report.startedAt)} —
+            </div>
+          ) : (
+            <div key={l.id} className="flex gap-3">
+              <span
+                className={cn(
+                  "w-20 shrink-0 text-sm font-medium",
+                  l.speaker === "agent" ? "text-brand-light" : l.speaker === "human" ? "text-human" : "text-fg",
+                )}
+              >
+                {l.speaker === "prospect" ? "Prospect" : l.name}
+              </span>
+              <span className="text-sm leading-6 text-muted">{l.text}</span>
+            </div>
+          ),
+        )}
+      </div>
+      {transcript.length > 8 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((s) => !s)}
+          className="mt-4 cursor-pointer text-sm font-medium text-brand-light print:hidden"
+        >
+          {showAll ? "Show less" : `Show all ${transcript.length} lines`}
+        </button>
+      )}
+    </Section>
   );
 }
 
@@ -312,7 +349,11 @@ function Timeline({ report }: { report: CallReport }) {
   const total = Math.max(1, report.endedAt - report.startedAt);
   const pos = (at: number) => `${Math.min(100, Math.max(0, ((at - report.startedAt) / total) * 100))}%`;
   const asked = report.lines.filter((l) => l.speaker === "prospect");
-  const marks: { at: number; label: string; tone: "brand" | "human" | "success" | "muted" }[] = [
+  const marks: {
+    at: number;
+    label: string;
+    tone: "brand" | "human" | "success" | "muted";
+  }[] = [
     { at: report.startedAt, label: "Demo started", tone: "muted" },
     ...(report.handoff
       ? [

@@ -1,5 +1,7 @@
 import OpenAI from "openai";
 import { z } from "zod";
+import type { CallReport } from "@/lib/demo/report";
+import { departments, type Department, type Speaker } from "@/lib/demo/types";
 import type { DemoMessage } from "./db/schema";
 
 // The pitch's "Demo analytics": what the prospect asked, where they seemed confused, when a person had to step in.
@@ -114,4 +116,51 @@ export async function analyse(report: Report, rows: Row[]): Promise<Report> {
     console.warn(`report: LLM analysis failed, using heuristics: ${(err as Error).message}`);
     return report;
   }
+}
+
+// ── The post-call report (components/report/call-report.tsx), rebuilt from what the database recorded. ──
+
+type Stored = {
+  demo: { name?: string | null; email?: string | null; company?: string | null; productName?: string | null; productUrl?: string | null } | null;
+  booking: { name?: string | null; email?: string | null; company?: string | null; productName?: string | null; productUrl?: string | null } | null;
+  messages: { id: string | number; speaker: Speaker; name?: string | null; kind: string; text: string; meta?: Record<string, unknown> | null; at: string }[];
+  feedback: { rating: number; tags: string[]; comment: string; at: string } | null;
+};
+
+const str = (m: Record<string, unknown> | null | undefined, k: string) => (typeof m?.[k] === "string" ? (m[k] as string) : undefined);
+
+/** Same shape the call page saves in the browser, so the admin shows the same report. Demos recorded before handoffs were stored have no handoff or "shown". */
+export function callReportFrom(sessionId: string, d: Stored): CallReport {
+  const ms = (iso: string) => new Date(iso).getTime();
+  const p = d.demo ?? d.booking;
+  const ended = d.messages.find((m) => m.kind === "session_ended");
+  const asked = d.messages.find((m) => m.kind === "handoff");
+  const joined = d.messages.find((m) => m.kind === "human_joined");
+  const dept = str(asked?.meta, "department");
+  const startedAt = d.messages[0] ? ms(d.messages[0].at) : 0;
+  const shown = ended?.meta?.shown;
+  return {
+    sessionId,
+    product: d.demo?.productName || d.booking?.productName || "Demo",
+    url: d.demo?.productUrl || d.booking?.productUrl || undefined,
+    startedAt,
+    endedAt: ended ? ms(ended.at) : d.messages.length ? ms(d.messages.at(-1)!.at) : startedAt,
+    lines: d.messages
+      .filter((m) => m.kind !== "session_ended")
+      .map((m, i) => ({ id: Number(m.id) || i + 1, speaker: m.speaker, name: m.name ?? "", text: m.text, at: ms(m.at) })),
+    shown: Array.isArray(shown) ? shown.filter((s): s is string => typeof s === "string") : [],
+    prospect: p?.name ? { name: p.name, email: p.email ?? "", company: p.company ?? "" } : undefined,
+    feedback: d.feedback ? { ...d.feedback, at: ms(d.feedback.at) } : undefined,
+    // The expert can join without being asked for (invite link), like on the call page.
+    handoff:
+      asked || joined
+        ? {
+            department: departments.includes(dept as Department) ? (dept as Department) : "sales",
+            question: str(asked?.meta, "question") ?? "Joined the call",
+            requestedAt: ms((asked ?? joined)!.at),
+            name: str(joined?.meta, "name") ?? joined?.name ?? undefined,
+            joinedAt: joined ? ms(joined.at) : undefined,
+          }
+        : undefined,
+  };
 }

@@ -24,7 +24,8 @@ export const departments: Department[] = ["sales", "product", "operations", "bus
 export type DemoEvent =
   | { type: "agent.thinking" }
   | { type: "agent.action"; action: BrowserAction; label: string }
-  | { type: "agent.message"; text: string }
+  /** verified: narration of a demo step whose on-screen check passed (graph mode). */
+  | { type: "agent.message"; text: string; verified?: boolean }
   /** The agent finished its turn. */
   | { type: "agent.done" }
   /** MetaMate's voice started or stopped playing (live agent only). */
@@ -40,18 +41,26 @@ export type DemoEvent =
   | { type: "prospect.hearing"; text: string }
   /** The prospect finished speaking (live agent only). at: when they started, for speaking order. */
   | { type: "prospect.said"; text: string; at?: number }
-  | {
-      type: "handoff.requested";
-      department: Department;
-      reason: string;
-      question: string;
-      briefing?: string;
-    }
+  /** Graph mode: the discovery API is preparing the product (explore → analyze → graph). */
+  | { type: "prep.stage"; stage: PrepStage; status: "started" | "completed"; ms?: number }
+  /** Graph mode: the product is prepared; the summary comes from the discovery API, not the model. */
+  | { type: "prep.ready"; product: PreparedProduct }
+  | { type: "prep.failed"; message: string; stage?: string }
+  /** Graph mode: MetaMate planned a demo from the capability graph. */
+  | { type: "workflow.planned"; workflow: WorkflowView }
+  | { type: "workflow.step"; workflowId: string; stepId: string; sequence: number; stepType: string; status: StepStatus; capabilityName: string | null; detail?: string }
+  | { type: "workflow.finished"; workflowId: string; outcome: string; verified: string[]; failed: string[]; skipped: string[]; escalations: number; ms: number }
+  | { type: "handoff.requested"; department: Department; reason: string; question: string; briefing?: string; escalationId?: string }
+  /** Where the team invite for the requested colleague stands (sent by the agent as it happens). */
+  | { type: "handoff.invite"; invite: HandoffInvite; escalationId?: string }
+  /** Live: reported by the agent from LiveKit's own join event for an escalation's expert identity. */
   | { type: "human.joined"; name: string; role: string }
-  /** The expert's camera (live only); null when it turns off. */
+  /** Phase 7: the expert handed the call back to MetaMate, or left the room. */
+  | { type: "human.left"; name: string; why: "left" | "handed_back" }
+  /** The expert's camera, from LiveKit (null when it stops). */
   | { type: "human.video"; stream: MediaStream | null }
+  /** The expert is speaking in the call (LiveKit active speakers). */
   | { type: "human.speaking"; speaking: boolean }
-  | { type: "human.left" }
   /** at: when they started speaking (live: transcribed from the call), for speaking order. */
   | { type: "human.message"; name: string; text: string; at?: number }
   | { type: "session.ended" };
@@ -89,11 +98,53 @@ export type TranscriptLine = {
 
 export type AgentStatus = "connecting" | "idle" | "thinking" | "acting" | "speaking" | "ended";
 
+export type PrepStage = "explore" | "analyze" | "graph";
+
+/** What the discovery API learned about the product (all fields come from the API). */
+export type PreparedProduct = {
+  graphId: string;
+  name: string;
+  category: string | null;
+  businessPurpose: string | null;
+  demoReady: string[];
+  needsAssistance: string[];
+  pages: number;
+  totalMs: number;
+};
+
+/** Matches the agent's executor (apps/agent/src/executor.ts). "passed" means the page check passed. */
+export type StepStatus = "started" | "passed" | "failed" | "skipped";
+
+export type WorkflowView = {
+  workflowId: string;
+  requirement: string;
+  objectives: { text: string; coverage: string }[];
+  steps: number;
+  browserSteps: number;
+  escalations: number;
+};
+
+/** One capability in the current demo, as the agenda shows it. */
+export type DemoItem = {
+  name: string;
+  status: "pending" | "active" | "verified" | "failed" | "skipped" | "escalated";
+};
+
 export type Handoff = {
+  /** "requested": MetaMate asked for a colleague. "joined" only when the collaboration service confirms it. */
   status: "requested" | "joined";
   department: Department;
   reason: string;
   question: string;
   name?: string;
   role?: string;
+  invite?: HandoffInvite;
+};
+
+/** The team invite: sending, sent (by calendar or email, to how many), failed or not sent (with why). */
+export type HandoffInvite = {
+  status: "sending" | "sent" | "failed" | "skipped";
+  via?: "calendar" | "email";
+  recipients?: number;
+  reason?: string;
 };

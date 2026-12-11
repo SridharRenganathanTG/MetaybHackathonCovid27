@@ -1,24 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { departmentLabel, type Handoff } from "@/lib/demo/types";
 
+/** What the invite is doing; only LiveKit's join event (status "joined") says anyone joined. */
+export function inviteLine(handoff: Handoff): string {
+  const i = handoff.invite;
+  if (!i) return "Your question is recorded with a brief. Nobody has joined yet.";
+  if (i.status === "sending") return "Sending the invite to the team…";
+  if (i.status === "sent") {
+    const who = `${i.recipients ?? 0} colleague${i.recipients === 1 ? "" : "s"}`;
+    return `Invite ${i.via === "calendar" ? "sent by calendar" : "emailed"} to ${who}. Waiting for someone to join.`;
+  }
+  return `The invite could not be sent${i.reason ? ` (${i.reason})` : ""}. Share the link below.`;
+}
+
 /**
- * Slides in from the right when MetaMate brings someone in.
- * Shows the brief while they join, then shrinks to a small pill once they're on the call.
+ * Slides in from the right when MetaMate asks for a colleague.
+ * "requested" only says the request was recorded: nobody is shown as joining until a "human.joined"
+ * event confirms it. Then it shrinks to a small pill.
  */
 export function TeammateCard({
   handoff,
   compact,
+  video,
   sessionId,
 }: {
   handoff: Handoff;
   compact: boolean;
-  sessionId: string;
+  /** Phase 7: the expert's camera from LiveKit, shown once they have joined. */
+  video?: MediaStream | null;
+  /** For the watch-only join link; experts who speak get a keyed link in the team's invite. */
+  sessionId?: string;
 }) {
   const dept = departmentLabel[handoff.department];
   const [copied, setCopied] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.srcObject = video ?? null;
+  }, [video, handoff.status]);
 
   if (handoff.status === "joined" && compact) {
     return (
@@ -43,23 +64,31 @@ export function TeammateCard({
             {(handoff.name ?? "?").slice(0, 2).toUpperCase()}
           </span>
         ) : (
-          <span className="size-10 animate-spin rounded-full border-2 border-human/25 border-t-human" />
+          <span className="flex size-10 items-center justify-center rounded-full border-2 border-human/40 text-base text-human">
+            ?
+          </span>
         )}
         <div className="min-w-0">
           <div className={cn("text-sm font-semibold", joined ? "text-fg" : "text-human")}>
-            {joined ? `${handoff.name} from ${handoff.role} joined` : `Bringing in ${dept}`}
+            {joined ? `${handoff.name} from ${handoff.role} joined` : `${dept} colleague requested`}
           </div>
-          <div className="text-xs text-muted">{joined ? "They have the full brief" : "Sending them a brief now"}</div>
+          <div className="text-xs text-muted">
+            {joined ? "They have the full brief" : inviteLine(handoff)}
+          </div>
         </div>
       </div>
+
+      {joined && video && (
+        <video ref={videoRef} autoPlay playsInline muted className="mt-3 aspect-video w-full rounded-xl bg-surface object-cover" />
+      )}
 
       <div className="mt-3 rounded-xl bg-human-soft px-3 py-2.5">
         <div className="text-[10px] font-semibold tracking-wider text-human uppercase">Your question</div>
         <p className="mt-0.5 text-sm text-fg">&ldquo;{handoff.question}&rdquo;</p>
       </div>
 
-      {!joined && (
-        // Until the Slack alert exists, a teammate joins from this link (on their phone or laptop).
+      {!joined && sessionId && (
+        // Watch-only link: speaking needs the escalation key in the team's emailed invite (/api/token checks it).
         <button
           type="button"
           onClick={() => {
@@ -69,7 +98,7 @@ export function TeammateCard({
           }}
           className="mt-3 w-full cursor-pointer rounded-lg border border-human/30 py-1.5 text-xs font-medium text-human transition hover:bg-human-soft"
         >
-          {copied ? "Link copied" : "Copy invite link for the expert"}
+          {copied ? "Link copied" : "Copy watch-only link to the call"}
         </button>
       )}
     </div>
