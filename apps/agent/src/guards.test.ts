@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addressedRequest, allowedOrigins, heardEmail, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine, speakable } from './guards.ts';
+import { addressedRequest, allowedOrigins, passcodeOk, heardEmail, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine, speakable } from './guards.ts';
 
 test('speakable: no markdown, links or full URLs in spoken text', () => {
 	assert.equal(speakable('The **Orders** page shows `PO-1041`.'), 'The Orders page shows PO-1041.');
@@ -92,4 +92,12 @@ test('addressedRequest: only requests said to MetaMate, also as misheard', () =>
 	assert.equal(addressedRequest('MetaMate?'), undefined); // just the name: wait for the request
 	assert.equal(addressedRequest('Metadata.'), undefined);
 	assert.equal(addressedRequest('Hi, I am Sam from the sales team'), undefined); // people talking to each other
+});
+
+test('passcodeOk: open without a passcode, exact match with one', () => {
+	assert.equal(passcodeOk(undefined, undefined), true); // local development
+	assert.equal(passcodeOk('letmein', 'letmein'), true);
+	assert.equal(passcodeOk('letmei', 'letmein'), false);
+	assert.equal(passcodeOk(undefined, 'letmein'), false);
+	assert.equal(passcodeOk(['letmein'], 'letmein'), false); // a repeated header arrives as an array
 });

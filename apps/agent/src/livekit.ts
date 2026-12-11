@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { watchScreen } from './screencast.ts';
 import { VIEWPORT } from './viewport.ts';
 import { errInfo, log } from './log.ts';
+import { PASSCODE_HEADER } from './guards.ts';
 import { transcribeRoom, type Heard } from './room-stt.ts';
 
 const CHAT_TOPIC = 'lk.chat';
@@ -84,7 +85,9 @@ export function publishScreen(id: string, cdpPort: () => number | undefined, sou
 
 export async function joinCall(id: string, roomName: string, cdpPort: () => number | undefined, onChat: OnChat) {
 	// Same token endpoint the web app uses, so the agent needs no LiveKit secrets of its own.
-	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`);
+	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`, {
+		headers: process.env.DEMO_PASSCODE ? { [PASSCODE_HEADER]: process.env.DEMO_PASSCODE } : {},
+	});
 	const body = TokenResponse.safeParse(await res.json().catch(() => null));
 	if (!res.ok || !body.success) throw new Error(`Could not get a LiveKit token from ${WEB_URL} (HTTP ${res.status})`);
 

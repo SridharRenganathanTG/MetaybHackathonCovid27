@@ -8,6 +8,7 @@ import { joinCall } from './livekit.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
+import { PASSCODE_HEADER, passcodeOk } from './guards.ts';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 // Diagnostics: everything (Deepgram sockets, TTS, LLM calls, LiveKit frames) shares this one thread.
@@ -40,14 +41,36 @@ const MessageBody = z.object({ text: z.string().trim().min(1).max(2000) });
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 // Agent console for watching and chatting with the agent: open http://localhost:PORT/
-app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+// Not served once DEMO_PASSCODE is set (a public deployment): it would be an open door around the passcode.
+if (!process.env.DEMO_PASSCODE) app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+app.get('/health', (_req, res) => void res.json({ ok: true, sessions: sessions.size }));
+// Starting a session and briefs need the passcode (sent by the web app's server). Everything under
+// /sessions/<id> needs the session id instead: a random UUID only the page that started it knows.
+const needPasscode: express.RequestHandler = (req, res, next) =>
+	passcodeOk(req.get(PASSCODE_HEADER)) ? next() : void res.status(401).json({ error: 'Passcode required' });
 app.use((req, res, next) => {
 	const t = Date.now();
 	res.on('finish', () => log(logId(req), res.statusCode >= 400 ? 'http.failed' : 'http', { method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - t }));
 	next();
 });
 
-app.post('/sessions', async (req, res) => {
+// Expert briefs, keyed by the call's id. Kept here because the agent is the one long-lived process: the web
+// app may run as serverless functions that share no memory.
+const briefs = new Map<string, unknown>();
+const BriefId = z.string().regex(/^[\w-]{1,64}$/);
+app.post('/briefs/:id', needPasscode, (req, res) => {
+	const id = BriefId.safeParse(req.params.id);
+	if (!id.success || JSON.stringify(req.body ?? null).length > 20_000) return void res.status(400).json({ error: 'Bad brief' });
+	if (briefs.size >= 500) briefs.delete(briefs.keys().next().value!);
+	briefs.set(id.data, req.body);
+	res.status(201).json(req.body);
+});
+app.get('/briefs/:id', needPasscode, (req, res) => {
+	const brief = briefs.get(req.params.id);
+	return void (brief ? res.json(brief) : res.status(404).json({ error: 'No brief yet' }));
+});
+
+app.post('/sessions', needPasscode, async (req, res) => {
 	const body = StartBody.safeParse(req.body);
 	if (!body.success) return res.status(400).json({ error: z.prettifyError(body.error) });
 	const session = await DemoSession.start(body.data.url, body.data.productMap);
