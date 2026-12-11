@@ -82,7 +82,8 @@ type AgentWireEvent =
   | { type: "error"; error: string }
   /** Phase 7: the agent saw an expert connect to the LiveKit room (its own ParticipantConnected event). */
   | { type: "human.joined"; name: string; role: string; escalationId: string }
-  | { type: "human.left" | "human.handback"; name: string; escalationId: string };
+  | { type: "human.left" | "human.handback"; name: string; escalationId: string }
+  | { type: "invite"; escalationId?: string; department: string; status: "sending" | "sent" | "failed" | "skipped"; via?: "calendar" | "email"; recipients?: number; reason?: string };
 
 import type { Room } from "livekit-client";
 
@@ -564,6 +565,9 @@ export class LiveDemoAgent implements DemoAgent {
       }
       case "error":
         this.emit({ type: "agent.error", message: ev.error });
+        break;
+      case "invite":
+        this.emit({ type: "handoff.invite", escalationId: ev.escalationId, invite: { status: ev.status, via: ev.via, recipients: ev.recipients, reason: ev.reason } });
         break;
       case "human.joined":
         // Reported by the agent from LiveKit's own join event. The expert needs to hear the prospect now.

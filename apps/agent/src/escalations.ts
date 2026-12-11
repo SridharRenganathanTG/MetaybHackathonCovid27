@@ -35,6 +35,9 @@ export interface Escalation {
 	expiresAt: number;
 	status: 'requested' | 'joined' | 'left' | 'handed_back';
 	expertName?: string;
+	/** Where the team invite stands (invites.ts logs every step). */
+	invite?: { status: 'sending' | 'sent' | 'failed' | 'skipped'; via?: 'calendar' | 'email'; recipients?: number; reason?: string; at: number };
+	joinedAt?: number;
 }
 
 const store = new Map<string, { escalation: Escalation; key: string }>();

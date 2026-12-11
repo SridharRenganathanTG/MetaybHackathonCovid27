@@ -14,6 +14,8 @@ import { discovery, DiscoveryApiError, type Assistance, type CapabilitySummary, 
 import { runWorkflow, type ExecutionReport, type WorkflowEvent } from './executor.ts';
 import { dialogIn, dismissPopup } from './popups.ts';
 import { signInWithAccount, type SignInAccount } from './sign-in.ts';
+import { getEscalation } from './escalations.ts';
+import { logInvite } from './invites.ts';
 
 /**
  * Graph mode: the session demos a product the discovery API has already learned. The Product Capability
@@ -161,7 +163,9 @@ export type SessionEvent =
 	| { type: 'stop_audio' }
 	| { type: 'say'; text: string }
 	| { type: 'human.joined'; name: string; role: string; escalationId: string }
-	| { type: 'human.left' | 'human.handback'; name: string; escalationId: string };
+	| { type: 'human.left' | 'human.handback'; name: string; escalationId: string }
+	/** Where a team invite stands: sending, sent (via calendar or email), failed or skipped (with why). */
+	| { type: 'invite'; escalationId?: string; department: string; status: 'sending' | 'sent' | 'failed' | 'skipped'; via?: 'calendar' | 'email'; recipients: number; reason?: string };
 
 const OWN_TOOLS: OpenAI.ChatCompletionTool[] = [
 	{
@@ -496,6 +500,11 @@ export class DemoSession {
 		await this.interrupt('expert joined');
 		this.notify?.({ type: 'stop_audio' });
 		this.notify?.({ type: 'human.joined', name: who.name, role: who.department, escalationId: who.escalationId });
+		// A short spoken handover, so nobody has to repeat the question; then MetaMate stays quiet.
+		const asked = getEscalation(who.escalationId)?.question?.trim();
+		const line = `${who.name} from ${who.department} has joined.${asked ? ` ${who.name}, the question was: "${asked.slice(0, 200)}".` : ''} Over to you.`;
+		this.messages.push({ role: 'assistant', content: line });
+		this.notify?.({ type: 'say', text: line });
 	}
 
 	/** The expert handed back or left: MetaMate may speak again. */
@@ -863,6 +872,37 @@ export class DemoSession {
 		return undefined;
 	}
 
+	/**
+	 * Every request for a colleague, from the model or from a walkthrough: in a call it becomes a real escalation an
+	 * expert can join from (escalations.ts), and the team is invited to the call (calendar, or an invite.ics
+	 * email). Each step of the invite is reported to the page and to logs/invites.jsonl (invites.ts).
+	 */
+	private requestColleague(d: { department: string; reason: string; briefing: string; question: string }, emit: Emit, extra: Record<string, unknown> = {}) {
+		const recorded = this.onEscalated?.(d);
+		const escalationId = recorded?.escalationId;
+		log(this.id, 'tool.escalate', { department: d.department, reason: d.reason, escalationId, joinLink: !!this.joinLink, ...extra });
+		// The page and the call chat get the plain join link (watch only). The team's invite carries the
+		// escalation's key, which is what lets an expert speak and be seen in the call (/api/token checks it).
+		emit({ type: 'escalate', department: d.department, reason: d.reason, briefing: d.briefing, ...extra, ...(escalationId ? { escalationId } : {}), ...(this.joinLink ? { joinLink: this.joinLink } : {}) });
+		const link = recorded?.inviteLink ?? this.joinLink;
+		// Say why nobody gets an invite: a silent skip is what makes "the colleague never came" hard to debug.
+		const skip = !link ? 'no join link: the session was started without a LiveKit room'
+			: !TEAM_EMAILS.length ? 'TEAM_INVITE_EMAILS is empty'
+			: !bookingEnabled ? 'neither Google Calendar (GOOGLE_OAUTH_CREDENTIALS) nor email (SMTP_USER + SMTP_PASS) is set up'
+			: undefined;
+		if (skip) this.inviteStep({ escalationId, department: d.department, status: 'skipped', reason: skip });
+		// Not awaited: the prospect shouldn't wait on Google or the mail server.
+		else void this.inviteTeamToCall(link!, d, escalationId);
+	}
+
+	/** One step of a team invite: kept on the escalation, logged (invites.ts) and shown on the page. */
+	private inviteStep(step: { escalationId?: string; department: string; status: 'sending' | 'sent' | 'failed' | 'skipped'; via?: 'calendar' | 'email'; reason?: string; ms?: number; link?: string }) {
+		const escalation = step.escalationId ? getEscalation(step.escalationId) : undefined;
+		if (escalation) escalation.invite = { status: step.status, via: step.via, recipients: TEAM_EMAILS.length, reason: step.reason, at: Date.now() };
+		logInvite({ session: this.id, ...step, to: TEAM_EMAILS });
+		this.notify?.({ type: 'invite', escalationId: step.escalationId, department: step.department, status: step.status, via: step.via, recipients: TEAM_EMAILS.length, reason: step.reason });
+	}
+
 	private escalate(args: Record<string, unknown>, res: AgentResponse, emit: Emit) {
 		const parsed = EscalateArgs.safeParse(args);
 		if (!parsed.success) {
@@ -877,23 +917,7 @@ export class DemoSession {
 		}
 		Object.assign(res, { requiresHuman: true, ...parsed.data });
 		res.actions.push({ type: 'escalate_to_human', args, ok: true });
-		// In a call, the request becomes a real escalation an expert can join from (escalations.ts), and the team
-		// is invited to the call's join link (calendar or invite.ics email) when that is configured.
-		const recorded = this.onEscalated?.({ ...parsed.data, question: this.turnText.trim().slice(0, 500) });
-		const escalationId = recorded?.escalationId;
-		log(this.id, 'tool.escalate', { ...parsed.data, escalationId, joinLink: !!this.joinLink });
-		// The page and the call chat get the plain join link (watch only). The team's invite carries the
-		// escalation's key, which is what lets an expert speak and be seen in the call (/api/token checks it).
-		emit({ type: 'escalate', ...parsed.data, ...(escalationId ? { escalationId } : {}), ...(this.joinLink ? { joinLink: this.joinLink } : {}) });
-		const invite = recorded?.inviteLink ?? this.joinLink;
-		// Not awaited: the prospect shouldn't wait on Google.
-		// Say why nobody gets an invite: a silent skip here is what makes "the sales person never came" hard to debug.
-		const skip = !invite ? 'no join link: the session was started without a LiveKit room'
-			: !TEAM_EMAILS.length ? 'TEAM_INVITE_EMAILS is empty'
-			: !bookingEnabled ? 'neither Google Calendar (GOOGLE_OAUTH_CREDENTIALS) nor email (SMTP_USER + SMTP_PASS) is set up'
-			: undefined;
-		if (skip) log(this.id, 'tool.team_invite_skipped', { reason: skip, department: parsed.data.department });
-		else void this.inviteTeamToCall(invite!, parsed.data);
+		this.requestColleague({ ...parsed.data, question: this.turnText.trim().slice(0, 500) }, emit);
 		// Only LiveKit's own join event says someone joined (humanJoined), so never let the model say so.
 		return { ok: true, content: `Done: a request for a ${parsed.data.department} colleague was recorded. Nobody has joined. Tell the prospect, in plain text, that you've asked a colleague to follow up on this.` };
 	}
@@ -1080,8 +1104,13 @@ export class DemoSession {
 				Object.assign(res, { requiresHuman: true, department, reason: a.explanation.slice(0, 200), briefing });
 				// Counts as this turn's request for that department, so the model can't page it twice.
 				res.actions.push({ type: 'escalate_to_human', args: { department, escalationId: a.escalationId }, ok: true });
-				log(this.id, 'workflow.escalate', { stepId, escalationId: a.escalationId, department, reason: a.reason });
-				emit({ type: 'escalate', department, reason: a.question ?? a.explanation.slice(0, 200), briefing, escalationId: a.escalationId, expertise: a.suggestedExpertise });
+				log(this.id, 'workflow.escalate', { stepId, assistanceId: a.escalationId, department, reason: a.reason });
+				// The same real escalation and team invite as the model's own escalate_to_human (not just a label).
+				this.requestColleague(
+					{ department, reason: (a.question ?? a.explanation).slice(0, 200), briefing, question: (this.turnText.trim() || a.question || wf.requirement).slice(0, 500) },
+					emit,
+					{ expertise: a.suggestedExpertise },
+				);
 			},
 			waitForSpeech: (s, maxMs) => (this.speechIdle ? this.speechIdle(s, maxMs) : Promise.resolve()),
 			// Checked specialist lines, if they are ready in time; otherwise the executor uses the plain line.
@@ -1141,38 +1170,50 @@ export class DemoSession {
 	}
 
 	/** "Join the call now" invite for the team: Google Calendar if it works, else an email with invite.ics. */
-	private async inviteTeamToCall(joinLink: string, d: z.infer<typeof EscalateArgs>) {
+	private async inviteTeamToCall(joinLink: string, d: { department: string; reason: string; briefing: string; question: string }, escalationId?: string) {
 		const start = new Date();
+		const product = this.graph?.productName ?? 'the product';
+		const shown = [...this.shown];
 		const invite = {
-			summary: `Join now: a live demo needs ${d.department} (MetaMate)`,
-			description: `Join the call: ${joinLink}\n\nWhy: ${d.reason}\n\nBriefing: ${d.briefing}`,
+			summary: `Join now: a prospect in a live ${product} demo needs ${d.department}`,
+			description: [
+				`Join the call (the brief opens first): ${joinLink}`,
+				'',
+				...(d.question ? [`They asked: "${d.question}"`] : []),
+				`Why you: ${d.reason}`,
+				...(shown.length ? [`Already shown and checked on screen: ${shown.join(', ')}`] : []),
+				'',
+				`Briefing: ${d.briefing}`,
+				'',
+				'MetaMate goes quiet when you join, and takes over again when you hand back or leave.',
+			].join('\n'),
 			location: joinLink,
 			start,
 			end: new Date(start.getTime() + 30 * 60_000),
 		};
-		// The link is not logged: an expert invite carries the escalation key.
-		log(this.id, 'tool.team_invite_start', { to: TEAM_EMAILS.length, link: true, department: d.department, calendar: calendarEnabled, email: mailEnabled });
+		const step = { escalationId, department: d.department, link: joinLink };
+		this.inviteStep({ ...step, status: 'sending' });
+		let calendarError: string | undefined;
 		if (calendarEnabled) {
 			const t = Date.now();
 			try {
 				const out = await inviteTeam(invite);
-				// The result is not logged: it can echo the invite, whose link carries the escalation key.
-				log(this.id, out.ok ? 'tool.team_invite' : 'tool.team_invite_failed', { to: TEAM_EMAILS.length, via: 'calendar', ms: Date.now() - t });
-				if (out.ok) return;
+				// The result text is not logged: it can echo the invite, whose link carries the escalation key.
+				if (out.ok) return this.inviteStep({ ...step, status: 'sent', via: 'calendar', ms: Date.now() - t });
+				calendarError = 'Google Calendar refused the invite';
 			} catch (e) {
-				log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'calendar', ms: Date.now() - t, ...errInfo(e) });
+				calendarError = `Google Calendar failed: ${errInfo(e).error}`;
 			}
 		}
 		if (!mailEnabled) {
-			log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, reason: 'Google Calendar failed and the email fallback (SMTP_USER + SMTP_PASS) is not set up' });
-			return;
+			return this.inviteStep({ ...step, status: 'failed', via: 'calendar', reason: `${calendarError ?? 'Google Calendar failed'}; the email fallback (SMTP_USER + SMTP_PASS) is not set up` });
 		}
 		const t = Date.now();
 		try {
-			const out = await emailInvite({ to: TEAM_EMAILS, ...invite });
-			log(this.id, 'tool.team_invite', { to: TEAM_EMAILS, via: 'email', ms: Date.now() - t, result: out.text });
+			await emailInvite({ to: TEAM_EMAILS, ...invite });
+			this.inviteStep({ ...step, status: 'sent', via: 'email', ms: Date.now() - t, ...(calendarError ? { reason: `${calendarError}; emailed instead` } : {}) });
 		} catch (e) {
-			log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'email', ms: Date.now() - t, ...errInfo(e) });
+			this.inviteStep({ ...step, status: 'failed', via: 'email', ms: Date.now() - t, reason: `Email failed: ${errInfo(e).error}` });
 		}
 	}
 

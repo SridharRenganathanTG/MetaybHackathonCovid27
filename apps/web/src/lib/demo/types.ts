@@ -51,6 +51,8 @@ export type DemoEvent =
   | { type: "workflow.step"; workflowId: string; stepId: string; sequence: number; stepType: string; status: StepStatus; capabilityName: string | null; detail?: string }
   | { type: "workflow.finished"; workflowId: string; outcome: string; verified: string[]; failed: string[]; skipped: string[]; escalations: number; ms: number }
   | { type: "handoff.requested"; department: Department; reason: string; question: string; briefing?: string; escalationId?: string }
+  /** Where the team invite for the requested colleague stands (sent by the agent as it happens). */
+  | { type: "handoff.invite"; invite: HandoffInvite; escalationId?: string }
   /** Live: reported by the agent from LiveKit's own join event for an escalation's expert identity. */
   | { type: "human.joined"; name: string; role: string }
   /** Phase 7: the expert handed the call back to MetaMate, or left the room. */
@@ -136,4 +138,13 @@ export type Handoff = {
   question: string;
   name?: string;
   role?: string;
+  invite?: HandoffInvite;
+};
+
+/** The team invite: sending, sent (by calendar or email, to how many), failed or not sent (with why). */
+export type HandoffInvite = {
+  status: "sending" | "sent" | "failed" | "skipped";
+  via?: "calendar" | "email";
+  recipients?: number;
+  reason?: string;
 };

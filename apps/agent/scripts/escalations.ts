@@ -11,10 +11,11 @@ if (!res.ok) {
 	process.exit(1);
 }
 const { escalations } = (await res.json()) as {
-	escalations: { escalationId: string; department: string; question: string; status: string; createdAt: number; joinUrl: string }[];
+	escalations: { escalationId: string; department: string; question: string; status: string; createdAt: number; joinUrl: string; expertName?: string; invite?: { status: string; via?: string; recipients?: number; reason?: string } }[];
 };
 if (!escalations.length) console.log('No open escalations.');
 for (const e of escalations) {
-	console.log(`${new Date(e.createdAt).toLocaleTimeString()}  ${e.department.padEnd(16)} ${e.status.padEnd(10)} "${e.question.slice(0, 80)}"`);
+	console.log(`${new Date(e.createdAt).toLocaleTimeString()}  ${e.department.padEnd(16)} ${e.status.padEnd(10)} "${e.question.slice(0, 80)}"${e.expertName ? `  (${e.expertName})` : ''}`);
+	if (e.invite) console.log(`  invite: ${e.invite.status}${e.invite.via ? ` via ${e.invite.via}` : ''}${e.invite.recipients ? ` to ${e.invite.recipients}` : ''}${e.invite.reason ? ` (${e.invite.reason})` : ''}`);
 	console.log(`  join: ${e.joinUrl}\n`);
 }

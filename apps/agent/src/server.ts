@@ -11,6 +11,7 @@ import { bookingConfig, PUBLIC_WEB_URL } from './calendar.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
+import { logInvite } from './invites.ts';
 import { createEscalation, dropEscalations, escalationOfIdentity, findEscalation, getEscalation, openEscalations } from './escalations.ts';
 import { PASSCODE_HEADER, passcodeOk } from './guards.ts';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
@@ -263,9 +264,12 @@ function onParticipant(session: DemoSession, event: 'joined' | 'left', who: { id
 	if (event === 'joined') {
 		escalation.status = 'joined';
 		escalation.expertName = who.name;
+		escalation.joinedAt = Date.now();
+		logInvite({ session: session.id, escalationId, department: escalation.department, status: 'joined', expert: who.name, waitedMs: escalation.joinedAt - escalation.createdAt });
 		void session.humanJoined({ name: who.name, escalationId, department: escalation.department });
 	} else if (session.human?.escalationId === escalationId) {
 		if (escalation.status === 'joined') escalation.status = 'left';
+		logInvite({ session: session.id, escalationId, department: escalation.department, status: 'left', expert: who.name, ...(escalation.joinedAt ? { ms: Date.now() - escalation.joinedAt } : {}) });
 		session.humanLeft('left');
 	}
 }
@@ -340,6 +344,7 @@ app.post('/escalations/:id/handback', (req, res) => {
 	const session = escalation && sessions.get(escalation.sessionId);
 	if (!escalation || !session) return res.status(404).json({ error: 'No such escalation, or the demo has ended' });
 	escalation.status = 'handed_back';
+	logInvite({ session: session.id, escalationId: escalation.escalationId, department: escalation.department, status: 'handed_back', expert: escalation.expertName, ...(escalation.joinedAt ? { ms: Date.now() - escalation.joinedAt } : {}) });
 	if (session.human?.escalationId === escalation.escalationId) session.humanLeft('handed_back');
 	res.json({ ok: true });
 });

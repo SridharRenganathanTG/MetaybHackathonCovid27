@@ -360,6 +360,12 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             `Demo ${e.outcome}: ${e.verified.length} shown, ${e.failed.length} failed, ${e.skipped.length} skipped, ${e.escalations} for a colleague`,
           );
           break;
+        case "handoff.invite":
+          // Progress of the team invite only: it never says anyone joined.
+          setHandoff((h) => (h && h.status === "requested" ? { ...h, invite: e.invite } : h));
+          if (e.invite.status === "sent") addLine("system", "", `Invite ${e.invite.via === "calendar" ? "sent by calendar" : "emailed"} to ${e.invite.recipients ?? 0} colleague${e.invite.recipients === 1 ? "" : "s"}`);
+          if (e.invite.status === "failed" || e.invite.status === "skipped") addLine("system", "", `Invite not sent: ${e.invite.reason ?? "unknown reason"}`);
+          break;
         case "human.joined":
           handoffLog.current = {
             ...(handoffLog.current ?? { department: "sales", question: "Joined the call", requestedAt: Date.now() }),

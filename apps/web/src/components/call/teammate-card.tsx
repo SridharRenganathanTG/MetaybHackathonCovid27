@@ -4,6 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { departmentLabel, type Handoff } from "@/lib/demo/types";
 
+/** What the invite is doing; only LiveKit's join event (status "joined") says anyone joined. */
+export function inviteLine(handoff: Handoff): string {
+  const i = handoff.invite;
+  if (!i) return "Your question is recorded with a brief. Nobody has joined yet.";
+  if (i.status === "sending") return "Sending the invite to the team…";
+  if (i.status === "sent") {
+    const who = `${i.recipients ?? 0} colleague${i.recipients === 1 ? "" : "s"}`;
+    return `Invite ${i.via === "calendar" ? "sent by calendar" : "emailed"} to ${who}. Waiting for someone to join.`;
+  }
+  return `The invite could not be sent${i.reason ? ` (${i.reason})` : ""}. Share the link below.`;
+}
+
 /**
  * Slides in from the right when MetaMate asks for a colleague.
  * "requested" only says the request was recorded: nobody is shown as joining until a "human.joined"
@@ -61,7 +73,7 @@ export function TeammateCard({
             {joined ? `${handoff.name} from ${handoff.role} joined` : `${dept} colleague requested`}
           </div>
           <div className="text-xs text-muted">
-            {joined ? "They have the full brief" : "Your question is recorded with a brief. Nobody has joined yet."}
+            {joined ? "They have the full brief" : inviteLine(handoff)}
           </div>
         </div>
       </div>
