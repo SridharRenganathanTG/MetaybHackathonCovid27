@@ -2,7 +2,8 @@
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db";
-import { bookings, demoMessages, demos, messageKind, speaker } from "./db/schema";
+import { badTags, goodTags } from "@/lib/demo/report";
+import { bookings, demoFeedback, demoMessages, demos, messageKind, speaker } from "./db/schema";
 
 // Demo id = the agent session id the call page already uses.
 export const DemoId = z.string().regex(/^[\w-]{1,100}$/, "Bad demo id");
@@ -50,6 +51,70 @@ export const BookingBody = z.object({
   end: Ms,
   createdAt: Ms.optional(),
 });
+
+// The end-of-call popup. Tags are the popup's quick picks only.
+export const FeedbackBody = z.object({
+  rating: z.number().int().min(1).max(5),
+  tags: z.array(z.enum([...goodTags, ...badTags])).max(8).default([]),
+  comment: z.string().trim().max(2000).default(""),
+  at: Ms.optional(),
+});
+
+/** Save the prospect's feedback for a demo. Sending again replaces it. */
+export async function saveFeedback(demoId: string, f: z.infer<typeof FeedbackBody>) {
+  const row = { rating: f.rating, tags: [...new Set(f.tags)], comment: f.comment, at: f.at ? new Date(f.at) : new Date() };
+  const [saved] = await db()
+    .insert(demoFeedback)
+    .values({ demoId, ...row })
+    .onConflictDoUpdate({ target: demoFeedback.demoId, set: row })
+    .returning();
+  return saved;
+}
+
+export const feedbackFor = async (demoId: string) =>
+  (await db().select().from(demoFeedback).where(eq(demoFeedback.demoId, demoId)))[0] ?? null;
+
+/** Dashboard numbers from feedback rows. demos = how many demos ran, for the response rate. */
+export function summariseFeedback(rows: { rating: number; tags: string[] }[], demos: number) {
+  const tags = new Map<string, number>();
+  for (const r of rows) for (const t of r.tags) tags.set(t, (tags.get(t) ?? 0) + 1);
+  return {
+    responses: rows.length,
+    demos,
+    responseRate: demos ? rows.length / demos : 0,
+    average: rows.length ? rows.reduce((s, r) => s + r.rating, 0) / rows.length : null,
+    // ratings[0] = how many 1s ... ratings[4] = how many 5s
+    ratings: [1, 2, 3, 4, 5].map((n) => rows.filter((r) => r.rating === n).length),
+    tags: [...tags]
+      .map(([tag, count]) => ({ tag, count, good: goodTags.includes(tag) }))
+      .sort((a, b) => b.count - a.count),
+  };
+}
+
+/** Every feedback with who gave it, newest first, plus the summary. */
+async function feedbackList() {
+  const [rows, total] = await Promise.all([
+    db()
+      .select({
+        demoId: demoFeedback.demoId,
+        rating: demoFeedback.rating,
+        tags: demoFeedback.tags,
+        comment: demoFeedback.comment,
+        at: demoFeedback.at,
+        name: demos.name,
+        email: demos.email,
+        company: demos.company,
+        productName: demos.productName,
+      })
+      .from(demoFeedback)
+      .leftJoin(demos, eq(demos.id, demoFeedback.demoId))
+      .orderBy(desc(demoFeedback.at)),
+    db()
+      .execute<{ n: number }>(sql`select count(*)::int as n from (select id from demos union select demo_id from demo_messages) x`)
+      .then((r) => Number(r.rows[0]?.n ?? 0)),
+  ]);
+  return { summary: summariseFeedback(rows, total), rows };
+}
 
 /** Create or update the client details for a demo. */
 export async function saveDemo(id: string, d: z.infer<typeof DemoBody>) {
@@ -110,9 +175,10 @@ async function demoList() {
   const { rows } = await db().execute(sql`
     select coalesce(d.id, m.demo_id) as id, d.name, d.email, d.company,
       d.product_url as "productUrl", d.product_name as "productName", d.created_at as "createdAt",
-      coalesce(m.messages, 0)::int as messages, m.last_at as "lastMessageAt"
+      coalesce(m.messages, 0)::int as messages, m.last_at as "lastMessageAt", f.rating
     from demos d
     full outer join (select demo_id, count(*) as messages, max(at) as last_at from demo_messages group by demo_id) m on m.demo_id = d.id
+    left join demo_feedback f on f.demo_id = coalesce(d.id, m.demo_id)
     order by greatest(d.updated_at, m.last_at) desc nulls last`);
   // Raw SQL returns timestamps as Postgres text; send ISO like the rest.
   const iso = (t: unknown) => (t ? new Date(t as string).toISOString() : null);
@@ -120,16 +186,19 @@ async function demoList() {
 }
 
 async function demoDetail(id: string) {
-  const [[demo], [booking], messages] = await Promise.all([
+  const [[demo], [booking], messages, feedback] = await Promise.all([
     db().select().from(demos).where(eq(demos.id, id)),
     db().select().from(bookings).where(eq(bookings.sessionId, id)).orderBy(desc(bookings.createdAt)).limit(1),
     transcript(id),
+    feedbackFor(id),
   ]);
-  return demo || booking || messages.length ? { demo: demo ?? null, booking: booking ?? null, messages } : null;
+  return demo || booking || messages.length || feedback
+    ? { demo: demo ?? null, booking: booking ?? null, messages, feedback }
+    : null;
 }
 
 /**
- * The admin reads, by path: /clients, /bookings, /demos, /demos/<id>. undefined = no such path, null = not found.
+ * The admin reads, by path: /clients, /bookings, /demos, /demos/<id>, /feedback. undefined = no such path, null = not found.
  * Used by the /api/v1/admin routes and the /admin pages.
  */
 export async function adminRead(path: string) {
@@ -139,6 +208,7 @@ export async function adminRead(path: string) {
   if (what === "bookings" && !id) return db().select().from(bookings).orderBy(desc(bookings.start));
   if (what === "demos" && !id) return demoList();
   if (what === "demos" && id) return DemoId.safeParse(id).success ? demoDetail(id) : null;
+  if (what === "feedback" && !id) return feedbackList();
   return undefined;
 }
 

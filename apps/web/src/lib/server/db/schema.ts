@@ -1,4 +1,4 @@
-import { index, jsonb, pgEnum, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 // Mirrors the call page's TranscriptLine speakers (apps/web/src/lib/demo/types.ts).
 export const speaker = pgEnum("speaker", ["prospect", "agent", "human", "system"]);
@@ -60,6 +60,15 @@ export const bookings = pgTable(
   },
   (t) => [index("bookings_email_idx").on(t.email), index("bookings_session_id_idx").on(t.sessionId)],
 );
+
+// The prospect's rating from the end-of-call popup. One per demo; sending again replaces it.
+export const demoFeedback = pgTable("demo_feedback", {
+  demoId: text("demo_id").primaryKey(),
+  rating: integer().notNull(),
+  tags: text().array().notNull().default([]),
+  comment: text().notNull().default(""),
+  at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
 
 // Admin logins. password_hash = "scrypt$<saltHex>$<hashHex>" (see admin.ts). Seeded with admin/admin when empty.
 export const adminUsers = pgTable("admin_users", {
