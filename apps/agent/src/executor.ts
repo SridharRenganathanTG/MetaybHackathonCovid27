@@ -1,10 +1,11 @@
 // Deterministic demonstration executor: runs a server-planned, server-validated workflow on the session's
-// own browser (the one the prospect watches), one step at a time. No model is involved and nothing is
-// improvised: steps are URL navigations to the product's own origin or clicks on an element that matches
+// own browser (the one the prospect watches), one step at a time. No model decides anything and nothing is
+// improvised (a model may only phrase narration, checked in narration.ts): steps are URL navigations to the product's own origin or clicks on an element that matches
 // the step's recorded role and name exactly once. A capability is narrated only after its screen passed
 // a state check (URL, title, headings and visible elements).
 import type { Assistance, Workflow, WorkflowStep } from './discovery-client.ts';
 import { pageUrlIn, riskyTarget } from './guards.ts';
+import { evidenceOf, templateNarration } from './narration.ts';
 
 const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
 
@@ -36,6 +37,11 @@ export interface ExecutorPort {
 	escalate(request: Assistance, stepId: string): void;
 	/** Resolves once queued speech has been played (or right away when nothing is speaking). */
 	waitForSpeech(signal: AbortSignal, maxMs: number): Promise<void>;
+	/**
+	 * Optional: a checked, specialist-style line for a verified step (see narration.ts). Undefined falls back
+	 * to a plain line built from the verified screen. Called only after the step's screen passed its check.
+	 */
+	narrate?(step: WorkflowStep, signal: AbortSignal): Promise<string | undefined>;
 }
 
 export interface ExecutionReport {
@@ -132,14 +138,10 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) =
 	signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
 });
 
+/** Plain line from the verified screen only (never the capability's description, which the screen may not show). */
 function narrationText(step: WorkflowStep) {
-	const n = step.narration;
-	if (!n) return '';
-	const sentence = (s: string) => s.trim().replace(/[.\s]+$/, '');
-	const parts = [n.name && n.description ? `${sentence(n.name)}: ${sentence(n.description)}.` : `${sentence(n.description || n.name)}.`];
-	if (n.businessPurpose) parts.push(`${sentence(n.businessPurpose)}.`);
-	const text = parts.join(' ');
-	return text.length > 280 ? `${text.slice(0, 277).trimEnd()}…` : text;
+	const e = evidenceOf(step);
+	return e ? templateNarration(e) : '';
 }
 
 export async function runWorkflow(workflow: Workflow, port: ExecutorPort, signal: AbortSignal, now: () => number = Date.now): Promise<ExecutionReport> {
@@ -164,6 +166,7 @@ export async function runWorkflow(workflow: Workflow, port: ExecutorPort, signal
 	}
 
 	const verifiedCaps = new Set<string>();
+	const narratedScreens = new Set<string>();
 	const skippedCaps = new Set<string>();
 	const failCapability = (step: WorkflowStep, reason: string) => {
 		if (!step.capabilityNodeId || skippedCaps.has(step.capabilityNodeId)) return;
@@ -226,7 +229,15 @@ export async function runWorkflow(workflow: Workflow, port: ExecutorPort, signal
 			}
 			case 'EXPLAIN_CAPABILITY': {
 				if (!step.capabilityNodeId || !verifiedCaps.has(step.capabilityNodeId)) return { ok: true, skipped: true, detail: 'not narrated: the screen was not verified' };
-				const text = narrationText(step);
+				// Two capabilities on one verified screen: it was already described, so say nothing new about it.
+				const screen = step.expectedTargetState?.nodeId;
+				if (screen && narratedScreens.has(screen)) {
+					if (step.capabilityName && !report.verified.includes(step.capabilityName)) report.verified.push(step.capabilityName);
+					return { ok: true, detail: 'verified; screen already narrated' };
+				}
+				if (screen) narratedScreens.add(screen);
+				const text = (await port.narrate?.(step, signal).catch(() => undefined)) || narrationText(step);
+				if (signal.aborted) return { ok: false, detail: 'interrupted before narration' };
 				if (text) {
 					port.say(text, step.stepId);
 					await port.waitForSpeech(signal, EXEC_LIMITS.speechWaitMs);

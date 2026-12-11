@@ -1,8 +1,9 @@
 // Puts the agent into a LiveKit call: its browser goes out as a screen share, and the call chat
 // (topic 'lk.chat', what @livekit/components-react uses) becomes the way to tell it what to do.
 import {
-	LocalVideoTrack, Room, TrackPublishOptions, TrackSource,
+	LocalVideoTrack, Room, RoomEvent, TrackPublishOptions, TrackSource,
 	VideoBufferType, VideoFrame, VideoSource,
+	type RemoteParticipant,
 } from '@livekit/rtc-node';
 import jpeg from 'jpeg-js';
 import { z } from 'zod';
@@ -17,8 +18,13 @@ const WEB_URL = process.env.WEB_URL ?? 'http://localhost:3000';
 const TokenResponse = z.object({ token: z.string().min(1), serverUrl: z.url() });
 
 export type OnChat = (text: string, from: string) => void;
+/**
+ * Phase 7 extension (expert handoff): someone joined or left the room, as reported by LiveKit itself.
+ * Identities are minted by /api/token, so the caller can tell an expert from a prospect by identity.
+ */
+export type OnParticipant = (event: 'joined' | 'left', who: { identity: string; name: string }) => void;
 
-export async function joinCall(roomName: string, cdpPort: () => number | undefined, onChat: OnChat) {
+export async function joinCall(roomName: string, cdpPort: () => number | undefined, onChat: OnChat, onParticipant?: OnParticipant) {
 	// Same token endpoint the web app uses, so the agent needs no LiveKit secrets of its own.
 	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`, {
 		headers: process.env.AGENT_SERVICE_SECRET ? { 'x-agent-secret': process.env.AGENT_SERVICE_SECRET } : {},
@@ -56,6 +62,15 @@ export async function joinCall(roomName: string, cdpPort: () => number | undefin
 		const text = (await reader.readAll()).trim();
 		if (text) onChat(text, identity);
 	});
+
+	// Phase 7 extension (expert handoff): forward the room's own join and leave events. Anyone already in
+	// the room when the agent connected is reported as joined too.
+	if (onParticipant) {
+		const who = (p: RemoteParticipant) => ({ identity: p.identity, name: p.name || p.identity });
+		room.on(RoomEvent.ParticipantConnected, (p) => onParticipant('joined', who(p)));
+		room.on(RoomEvent.ParticipantDisconnected, (p) => onParticipant('left', who(p)));
+		for (const p of room.remoteParticipants.values()) onParticipant('joined', who(p));
+	}
 
 	return {
 		say: (text: string) => room.localParticipant!.sendText(text, { topic: CHAT_TOPIC }).then(() => {}),

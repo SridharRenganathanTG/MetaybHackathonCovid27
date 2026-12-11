@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedOrigins, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine, withoutJoinClaims } from './guards.ts';
+import { allowedOrigins, isOffsite, pageUrlIn, isYes, REF, refOf, riskyTarget, snapshotLine, withoutJoinClaims } from './guards.ts';
 
 test('never says a colleague joined or is joining', () => {
 	const fixed = "I've asked a colleague to follow up on this.";
@@ -66,6 +66,10 @@ test('risky: payment and logout are blocked, data changes need a yes, normal con
 test('refOf: bare refs pass through, echoed snapshot syntax is reduced', () => {
 	for (const t of ['e8', ' e8 ', '[ref=e8]', 'ref=e8', 'What needs to be done? [ref=e8]']) assert.equal(refOf(t), 'e8');
 	assert.equal(refOf('textbox'), 'textbox');
+	// Frame-prefixed refs from newer Playwright MCP snapshots are kept whole.
+	for (const t of ['f1e8', '[ref=f1e8]', 'Save [ref=f1e8]']) assert.equal(refOf(t), 'f1e8');
+	assert.ok(REF.test('e8') && REF.test('f1e8'));
+	assert.ok(!REF.test('8') && !REF.test('e 8') && !REF.test('button "Save"'));
 });
 
 test('isYes: go-aheads count, refusals and hedges do not', () => {

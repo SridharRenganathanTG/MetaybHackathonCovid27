@@ -10,11 +10,15 @@ import { joinCall } from './livekit.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
+import { createEscalation, dropEscalations, escalationOfIdentity, findEscalation, getEscalation, openEscalations } from './escalations.ts';
 
 // shortcut: sessions live in memory on this machine (one headed browser each); move to a worker registry if we scale past one box.
 const sessions = new Map<string, DemoSession>();
 // Per-session secret handed to the page that started it: required for its voice socket and to end it.
 const sessionTokens = new Map<string, string>();
+// LiveKit room of each session that joined one (the web app asks for it before letting the prospect publish audio).
+const sessionRooms = new Map<string, string>();
+const WEB_URL = process.env.WEB_URL ?? 'http://localhost:3000';
 
 // ── Access control ──
 // Server-to-server callers (the web app's API routes) present AGENT_SERVICE_SECRET. Browsers never see it;
@@ -48,6 +52,11 @@ async function endSession(id: string, why: string) {
 	if (!session) return;
 	sessions.delete(id);
 	sessionTokens.delete(id);
+	sessionRooms.delete(id);
+	dropEscalations(id);
+	voiceSockets.delete(id);
+	clearTimeout(orphanTimers.get(id));
+	orphanTimers.delete(id);
 	log(id, 'session.ended', { why });
 	await session.close().catch((err) => log(id, 'session.close_failed', errInfo(err)));
 }
@@ -87,12 +96,21 @@ app.use((req, res, next) => {
 	next();
 });
 app.use('/sessions', requireService);
+app.use('/escalations', requireService);
 
 /** The graph's product and entry URL, from the discovery API (server-owned, never from the client). */
 async function graphContext(graphId: string): Promise<GraphContext> {
 	const graph = await discovery.graph(graphId);
 	const origin = new URL(graph.product.origin).origin;
-	return { graphId, productName: graph.product.displayName, origin, entryUrl: new URL(graph.product.entryPath, origin).href };
+	const { category, businessPurpose, audience } = graph.product;
+	return {
+		graphId,
+		productName: graph.product.displayName,
+		// What the analysis inferred the product is for, from the explored site; the only basis for describing it.
+		summary: { category, businessPurpose, audience: audience.slice(0, 5) },
+		origin,
+		entryUrl: new URL(graph.product.entryPath, origin).href,
+	};
 }
 
 app.post('/sessions', async (req, res) => {
@@ -119,8 +137,12 @@ app.post('/sessions', async (req, res) => {
 	sessionTokens.set(session.id, token);
 	if (body.data.room) {
 		try {
-			session.call = await joinCall(body.data.room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from));
-			log(session.id, 'call.joined', { room: body.data.room });
+			const room = body.data.room;
+			session.call = await joinCall(room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from), (event, who) => onParticipant(session, event, who));
+			sessionRooms.set(session.id, room);
+			// An escalation in a call can be joined by an expert (escalations.ts).
+			session.onEscalated = (e) => createEscalation({ sessionId: session.id, room, ...e, evidence: session.evidence() }).escalation.escalationId;
+			log(session.id, 'call.joined', { room });
 		} catch (err) {
 			log(session.id, 'call.join_failed', { room: body.data.room, ...errInfo(err) });
 			await endSession(session.id, 'call_join_failed');
@@ -129,6 +151,25 @@ app.post('/sessions', async (req, res) => {
 	}
 	res.status(201).json({ sessionId: session.id, token, model: process.env.LLM_MODEL, mode: graph ? 'graph' : 'free', ...(graph ? { product: graph.productName } : {}) });
 });
+
+/**
+ * LiveKit's own report of someone joining or leaving the session's room. Only an identity minted for one of
+ * this session's escalations (/api/token checks the key) counts as an expert; nothing else marks a join.
+ */
+function onParticipant(session: DemoSession, event: 'joined' | 'left', who: { identity: string; name: string }) {
+	const escalationId = escalationOfIdentity(who.identity);
+	if (!escalationId) return;
+	const escalation = getEscalation(escalationId);
+	if (!escalation || escalation.sessionId !== session.id) return log(session.id, 'human.unknown_expert', { escalationId });
+	if (event === 'joined') {
+		escalation.status = 'joined';
+		escalation.expertName = who.name;
+		void session.humanJoined({ name: who.name, escalationId, department: escalation.department });
+	} else if (session.human?.escalationId === escalationId) {
+		if (escalation.status === 'joined') escalation.status = 'left';
+		session.humanLeft('left');
+	}
+}
 
 // A chat message in the call is a turn like POST /messages; progress and the answer go back to the chat.
 async function chatTurn(session: DemoSession, text: string, from: string) {
@@ -174,6 +215,34 @@ app.post('/sessions/:id/messages', async (req, res) => {
 	res.end();
 });
 
+// ── Expert handoff ──
+// The room a session is in, for the web app's token route (prospect audio once an expert joins).
+app.get('/sessions/:id/room', (req, res) => {
+	const room = sessionRooms.get(req.params.id);
+	if (!room || !ownsSession(req.params.id, req.get('x-session-token'))) return res.status(404).json({ error: 'No such session' });
+	res.json({ room, expertPresent: !!sessions.get(req.params.id)?.human });
+});
+
+// Operators (service secret) list open escalations with their join links, to pass on by hand.
+app.get('/escalations', (_req, res) => void res.json({ escalations: openEscalations(WEB_URL) }));
+
+// The expert's briefing; only for the holder of the escalation key (from the join link).
+app.get('/escalations/:id', (req, res) => {
+	const escalation = findEscalation(req.params.id, req.get('x-expert-key'));
+	if (!escalation || !sessions.has(escalation.sessionId)) return res.status(404).json({ error: 'No such escalation, or the demo has ended' });
+	res.json(escalation);
+});
+
+// The expert hands the call back to MetaMate (they may stay in the room).
+app.post('/escalations/:id/handback', (req, res) => {
+	const escalation = findEscalation(req.params.id, req.get('x-expert-key'));
+	const session = escalation && sessions.get(escalation.sessionId);
+	if (!escalation || !session) return res.status(404).json({ error: 'No such escalation, or the demo has ended' });
+	escalation.status = 'handed_back';
+	if (session.human?.escalationId === escalation.escalationId) session.humanLeft('handed_back');
+	res.json({ ok: true });
+});
+
 app.delete('/sessions/:id', async (req, res) => {
 	if (!sessions.has(req.params.id) || !ownsSession(req.params.id, req.get('x-session-token'))) return res.status(404).json({ error: 'No such session' });
 	await endSession(req.params.id, 'deleted');
@@ -195,6 +264,10 @@ const server = app.listen(port, (err) => {
 
 // Voice: one WebSocket per session at /sessions/:id/voice?token=<session token> (see voice.ts for the protocol).
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
+// Sessions whose page had a voice socket end this long after the last one closes (unless one reconnects).
+const ORPHAN_MS = num(process.env.AGENT_SESSION_ORPHAN_MS, 60_000);
+const voiceSockets = new Map<string, number>();
+const orphanTimers = new Map<string, NodeJS.Timeout>();
 server.on('upgrade', (req, socket, head) => {
 	const url = new URL(req.url ?? '', 'http://x');
 	const id = /^\/sessions\/([^/]+)\/voice$/.exec(url.pathname)?.[1];
@@ -206,7 +279,15 @@ server.on('upgrade', (req, socket, head) => {
 	wss.handleUpgrade(req, socket, head, (ws) => {
 		// Skip frames while the console is behind (slow link), so the view stays live instead of lagging.
 		const stop = watchScreen(() => session.cdpPort, (data) => ws.readyState === ws.OPEN && ws.bufferedAmount < 1_000_000 && ws.send(JSON.stringify({ type: 'frame', data })));
-		ws.on('close', stop);
+		voiceSockets.set(id, (voiceSockets.get(id) ?? 0) + 1);
+		clearTimeout(orphanTimers.get(id));
+		ws.on('close', () => {
+			stop();
+			const left = (voiceSockets.get(id) ?? 1) - 1;
+			voiceSockets.set(id, left);
+			// A closed tab may never send DELETE: free its browser soon rather than at the idle limit.
+			if (left === 0) orphanTimers.set(id, setTimeout(() => sessions.has(id) && (voiceSockets.get(id) ?? 0) === 0 && void endSession(id, 'voice_closed'), ORPHAN_MS).unref());
+		});
 		attachVoice(ws, session);
 	});
 });

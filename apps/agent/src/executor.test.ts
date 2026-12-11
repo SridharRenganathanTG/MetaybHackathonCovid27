@@ -26,7 +26,7 @@ const productsFlow = (expected = state('/products', ['Products'], [{ role: 'sear
 	step('OPEN_START_URL', { executionMethod: 'url_navigation', url: `${ORIGIN}/dashboard`, failurePolicy: { onFailure: 'ABORT', maxRetries: 0 } }),
 	step('NAVIGATE', { executionMethod: 'url_navigation', url: `${ORIGIN}/products`, failurePolicy: { onFailure: 'RETRY_THEN_RESET', maxRetries: 1 } }),
 	step('ASSERT_STATE', { expectedTargetState: expected }),
-	step('EXPLAIN_CAPABILITY', { executable: false, narration: { name: 'View products', description: 'Browse every product', businessPurpose: 'Know what is in stock' } }),
+	step('EXPLAIN_CAPABILITY', { executable: false, expectedTargetState: expected, narration: { name: 'View products', description: 'Browse every product', businessPurpose: 'Know what is in stock' } }),
 	step('COMPLETE', { executable: false, capabilityNodeId: null, capabilityName: null }),
 ]);
 
@@ -75,8 +75,38 @@ test('verified screens are narrated, then the run completes', async () => {
 	assert.equal(report.outcome, 'completed');
 	assert.deepEqual(report.verified, ['View products']);
 	assert.equal(said.length, 1);
-	assert.match(said[0]!, /^View products: Browse every product\. Know what is in stock\.$/);
+	// Without a model line, narration names only what the state check saw, never the unverified description.
+	assert.equal(said[0], 'This is the products screen. On screen you can see the Products section and the Search products search box.');
+	assert.doesNotMatch(said[0]!, /Browse every product|in stock/);
 	assert.equal(events.at(-1)?.type, 'workflow.finished');
+});
+
+test('a screen shared by two capabilities is narrated once, and both count as shown', async () => {
+	const { port, said } = fakePort();
+	const shared = state('/products', ['Products'], [{ role: 'searchbox', name: 'Search products' }]);
+	const wf = productsFlow(shared);
+	const second = { capabilityNodeId: 'cap:search', capabilityName: 'Search products' };
+	wf.steps.splice(4, 0,
+		step('ASSERT_STATE', { ...second, expectedTargetState: shared }),
+		step('EXPLAIN_CAPABILITY', { ...second, executable: false, expectedTargetState: shared }));
+	wf.steps.forEach((s, i) => (s.sequence = i + 1));
+	const report = await runWorkflow(wf, port, new AbortController().signal);
+	assert.equal(said.length, 1);
+	assert.deepEqual(report.verified, ['View products', 'Search products']);
+});
+
+test('a checked specialist line is spoken when ready, and only for verified screens', async () => {
+	const { port, said } = fakePort();
+	const asked: string[] = [];
+	port.narrate = async (s) => { asked.push(s.stepId); return 'The Products screen lists your catalogue so you can find any item quickly.'; };
+	await runWorkflow(productsFlow(), port, new AbortController().signal);
+	assert.deepEqual(said, ['The Products screen lists your catalogue so you can find any item quickly.']);
+	assert.equal(asked.length, 1);
+
+	const failed = fakePort();
+	failed.port.narrate = async () => 'should never be asked for';
+	await runWorkflow(productsFlow(state('/products', ['Orders'])), failed.port, new AbortController().signal);
+	assert.equal(failed.said.length, 0);
 });
 
 test('a failed state check skips the capability and is never narrated', async () => {

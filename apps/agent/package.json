@@ -10,6 +10,7 @@
     "trace": "node scripts/trace.ts",
     "redteam": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/redteam.ts",
     "voice-smoke": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/voice-smoke.ts",
+    "escalations": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/escalations.ts",
     "test": "node --test src/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

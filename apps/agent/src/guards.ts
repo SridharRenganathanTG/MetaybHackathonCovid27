@@ -54,8 +54,13 @@ export const isYes = (text: string) =>
 export const snapshotLine = (snapshot: string, ref: string) =>
 	snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))?.trim();
 
-/** Models often echo the snapshot syntax ("[ref=e8]", "ref=e8", "Add [ref=e8]"); reduce it to the bare ref. */
-export const refOf = (target: string) => /\bref=(e\d+)\b/.exec(target)?.[1] ?? target.trim();
+/**
+ * Models often echo the snapshot syntax ("[ref=e8]", "ref=e8", "Add [ref=e8]"); reduce it to the bare ref.
+ * Refs are "e8", or frame-prefixed like "f1e8" in newer Playwright MCP snapshots. The format check is only a
+ * first filter: a ref is accepted only if it is on a line of the latest snapshot (snapshotLine).
+ */
+export const REF = /^[a-z]\w{0,15}$/i;
+export const refOf = (target: string) => /\bref=([a-z]\w{0,15})\b/i.exec(target)?.[1] ?? target.trim();
 
 /** If acting on this element is irreversible, the label that matched and whether it is never allowed or needs a yes. */
 export function riskyTarget(args: Record<string, unknown>, snapshot: string): { label: string; kind: 'blocked' | 'confirm' } | undefined {

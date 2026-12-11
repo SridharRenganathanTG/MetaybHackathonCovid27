@@ -114,6 +114,13 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 		}
 	};
 
+	// Phase 7 (expert handoff): events outside a turn. An expert joining stops MetaMate's speech at once.
+	session.notify = (e) => {
+		if (e.type === 'stop_audio') return stopSpeaking();
+		send(e);
+		if (e.type === 'say') speak(e.text);
+	};
+
 	// ── One agent turn, from a finished spoken or typed message ──
 	const runTurn = async (text: string) => {
 		turnStartedAt = Date.now();
@@ -234,6 +241,7 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 	client.on('close', () => {
 		log(id, 'voice.disconnected');
 		session.speechIdle = undefined;
+		session.notify = undefined;
 		clearTimeout(heardTimer);
 		stopSpeaking();
 		if (flux?.readyState === WebSocket.OPEN) flux.send(JSON.stringify({ type: 'CloseStream' }));
