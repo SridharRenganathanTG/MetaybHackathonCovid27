@@ -176,7 +176,7 @@ app.use((err: Error, req: express.Request, res: express.Response, _next: express
 	res.status(500).json({ error: err.message });
 });
 
-// AGENT_PORT (shared apps/.env), else PORT; 4100 so it never clashes with apps/api on 4000.
+// AGENT_PORT (shared apps/.env), else PORT; 4100 by default.
 const port = Number(process.env.AGENT_PORT ?? process.env.PORT ?? 4100);
 // Express 5 hands listen errors (e.g. port in use) to this callback instead of throwing.
 const server = app.listen(port, (err) => {

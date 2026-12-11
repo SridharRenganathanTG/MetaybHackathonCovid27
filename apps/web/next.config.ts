@@ -21,14 +21,6 @@ const nextConfig: NextConfig = {
   // The dev badge sat on top of the call page's mic button. Errors still show when they happen.
   devIndicators: false,
   partialPrefetching: true,
-  // The call page records demos in the API same-origin (no CORS; works over LAN and tunnels).
-  // Only /demos: admin and bookings reach the API server-side.
-  rewrites: async () => [
-    {
-      source: "/api/v1/demos/:path*",
-      destination: `${process.env.API_URL ?? "http://localhost:4000"}/api/v1/demos/:path*`,
-    },
-  ],
   turbopack: {
     rules: {
       "*.css": {
