@@ -482,7 +482,8 @@ class Compiler {
     return {
       nodeId,
       path: typeof node?.properties.path === "string" ? node.properties.path : "",
-      title: node?.label ?? "",
+      // Record pages are labelled by their path pattern (e.g. /blog/:id), never their title: no title to compare there.
+      title: node?.label && !node.label.includes(":id") ? node.label : "",
       headings: headings.map((h) => h.replace(/^#+\s*/, "").trim()).filter(Boolean).slice(0, 3),
       elements: this.observedElements(nodeId)
     };

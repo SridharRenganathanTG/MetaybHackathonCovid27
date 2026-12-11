@@ -79,6 +79,20 @@ function compile(input: ReturnType<typeof plan>, options: { requirement?: string
 const types = (w: DemonstrationWorkflow) => w.steps.map((s) => s.type);
 
 describe("Workflow compilation", () => {
+  it("never expects a page title for record states labelled by their path pattern", () => {
+    const baseline = compile(plan([{ text: "Orders", caps: ["cap_view_orders"] }]));
+    const target = baseline.steps.find((s) => s.type === "ASSERT_STATE")!.expectedTargetState!;
+    assert.ok(target.title, "ordinary screens keep their title");
+    const g = structuredClone(G);
+    const node = g.nodes.find((n) => n.id === target.nodeId)!;
+    node.label = "/orders/:id";
+    const workflow = compile(plan([{ text: "Orders", caps: ["cap_view_orders"] }]), { g });
+    const recordTarget = workflow.steps.find((s) => s.type === "ASSERT_STATE")!.expectedTargetState!;
+    assert.equal(recordTarget.title, "");
+    assert.equal(recordTarget.path, target.path, "the path is still checked");
+    assert.deepEqual(recordTarget.headings, target.headings, "headings are still checked");
+  });
+
   it("compiles executable steps from recorded paths, reusing the recorded execution method", () => {
     const workflow = compile(plan([{ text: "Orders", caps: ["cap_view_orders"] }]));
     assert.equal(workflow.validation.valid, true, workflow.validation.errors.join("\n"));
