@@ -11,6 +11,7 @@ import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
 import { PASSCODE_HEADER, passcodeOk } from './guards.ts';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { readFileSync } from 'node:fs';
 
 // Diagnostics: everything (Deepgram sockets, TTS, LLM calls, LiveKit frames) shares this one thread.
 // If it stalls, the agent looks frozen and deaf, so log any 5s window whose worst stall tops 100ms.
@@ -44,13 +45,24 @@ app.use(express.json({ limit: '1mb' }));
 // Agent console for watching and chatting with the agent: open http://localhost:PORT/
 // Not served once DEMO_PASSCODE is set (a public deployment): it would be an open door around the passcode.
 if (!process.env.DEMO_PASSCODE) app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+// Container memory (cgroup v2, Linux only): usedMB is what the processes really hold; cacheMB is file cache
+// the kernel frees on demand, which hosting dashboards count as "memory" too.
+const memory = () => {
+	try {
+		const stat = Object.fromEntries(readFileSync('/sys/fs/cgroup/memory.stat', 'utf8').trim().split('\n').map((l) => l.split(' ')));
+		return { usedMB: Math.round(Number(stat.anon) / 2 ** 20), cacheMB: Math.round(Number(stat.file) / 2 ** 20) };
+	} catch {
+		return undefined;
+	}
+};
 // booking: on/off flags only (no addresses or ids), so a live deploy's invite setup can be checked from a browser.
 app.get('/health', (_req, res) => {
 	const b = bookingConfig();
-	res.json({ ok: true, sessions: sessions.size, booking: { calendar: b.calendar, email: b.email, teamInvites: b.teamInvites, publicWebUrl: b.publicWebUrl } });
+	res.json({ ok: true, sessions: sessions.size, memory: memory(), booking: { calendar: b.calendar, email: b.email, teamInvites: b.teamInvites, publicWebUrl: b.publicWebUrl } });
 });
 // Once at startup: what booking and team invites will use, so a missing variable shows up before the first call.
 log('server', 'booking.config', bookingConfig());
+
 // Starting a session and briefs need the passcode (sent by the web app's server). Everything under
 // /sessions/<id> needs the session id instead: a random UUID only the page that started it knows.
 const needPasscode: express.RequestHandler = (req, res, next) =>
