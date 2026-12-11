@@ -1,5 +1,5 @@
 // Code-level guard rails. The prompt asks the model to behave; these make sure it can't misbehave anyway.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import OpenAI from 'openai';
 
 // ── Navigation allowlist ──
@@ -102,6 +102,16 @@ export function speakable(text: string) {
 }
 
 // ── Prompt-leak canary ──
+
+// ── Access: one shared passcode for a public deployment ──
+
+/** The header that carries DEMO_PASSCODE between the web app and the agent. */
+export const PASSCODE_HEADER = 'x-demo-passcode';
+const digest = (s: string) => createHash('sha256').update(s).digest();
+
+/** True if no passcode is configured (local development), or the given one matches. Constant-time. */
+export const passcodeOk = (given: unknown, expected = process.env.DEMO_PASSCODE) =>
+	!expected || (typeof given === 'string' && timingSafeEqual(digest(given), digest(expected)));
 
 /** A random marker placed in the system prompt; if it ever appears in output, the prompt leaked. */
 export const newCanary = () => `MM-${randomBytes(5).toString('hex')}`;

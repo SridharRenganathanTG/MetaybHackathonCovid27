@@ -36,7 +36,14 @@ export async function openBrowser() {
 	// A DevTools port on the browser MCP launches, so the console can stream its screen (local only).
 	const cdpPort = await freePort();
 	const config = join(tmpdir(), `metamate-mcp-${cdpPort}.json`);
-	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args: [`--remote-debugging-port=${cdpPort}`] } } }));
+	const args = [
+		`--remote-debugging-port=${cdpPort}`,
+		// Containers have a tiny /dev/shm; Chrome then crashes on big pages unless it uses /tmp.
+		'--disable-dev-shm-usage',
+		// Chrome refuses to start as root (the usual container user) with its sandbox on.
+		...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+	];
+	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args } } }));
 
 	const client = new Client({ name: 'metamate', version: '0.1.0' });
 	await client.connect(new StdioClientTransport({
