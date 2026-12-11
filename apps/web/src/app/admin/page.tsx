@@ -352,14 +352,14 @@ async function schedulesTable({ f, page, href }: View) {
     .map((b) => ({ start: b.start!, end: b.end!, who: b.name || b.email || "booking" }));
   return (
     <>
-      <Panel title="Team availability" note={cal?.enabled ? `${cal.calendar} · next 7 days, 10:00–18:00 IST` : "next 7 days, 10:00–18:00 IST"}>
-        <AvailabilityGrid days={days} now={Date.now()} busy={cal?.enabled ? cal.busy : null} booked={booked} />
-        {!cal && (
+      <Panel title="Team availability" note={"enabled" in cal && cal.enabled ? `${cal.calendar} · next 7 days, 10:00–18:00 IST` : "next 7 days, 10:00–18:00 IST"}>
+        <AvailabilityGrid days={days} now={Date.now()} busy={"enabled" in cal && cal.enabled ? cal.busy : null} booked={booked} />
+        {"error" in cal && (
           <p className="text-xs text-warning">
-            Couldn&apos;t reach the team calendar through the agent, so only MetaMate bookings are shown.
+            Couldn&apos;t read the team calendar ({cal.error}), so only MetaMate bookings are shown.
           </p>
         )}
-        {cal && !cal.enabled && (
+        {"enabled" in cal && !cal.enabled && (
           <p className="text-xs text-muted">
             Google Calendar isn&apos;t set up on the agent (GOOGLE_OAUTH_CREDENTIALS), so only MetaMate bookings are shown.
           </p>
