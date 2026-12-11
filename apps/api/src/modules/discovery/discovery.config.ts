@@ -44,6 +44,8 @@ export interface DiscoveryConfig {
   workflow: WorkflowConfig;
   /** Fixed loopback port for the agent browser's egress proxy; 0 = disabled. */
   agentEgressProxyPort: number;
+  /** Address the agent egress proxy listens on (loopback by default). */
+  agentEgressProxyHost: string;
   /** Phase 8: per-session authorisation of one public host outside the configured allowlist. Off by default. */
   sessionAuthorisation: SessionAuthorisationConfig;
 }
@@ -123,6 +125,9 @@ const environmentSchema = z.object({
   // Loopback port of a second egress proxy, with the same network policy, for the conversation agent's
   // browser (Phase 6). 0 disables it.
   AGENT_EGRESS_PROXY_PORT: integer(0, 0, 65_535),
+  // Address the agent egress proxy listens on. Loopback (the default) when the agent runs on the same machine;
+  // "::" when the agent is a separate service on a private network (e.g. Railway). Never expose it publicly.
+  AGENT_EGRESS_PROXY_HOST: z.enum(["127.0.0.1", "::1", "::", "0.0.0.0"]).default("127.0.0.1"),
   // Phase 8: session-scoped authorisation of a public site the user submits. Opt-in; never applies to IP
   // literals, reserved names or hosts that resolve to non-public addresses.
   DISCOVERY_SESSION_AUTHORISATION: boolean(false),
@@ -268,6 +273,7 @@ export function loadDiscoveryConfig(env: NodeJS.ProcessEnv = process.env): Disco
     graph: loadGraphConfigOrThrow(env),
     workflow: wrapConfig(() => loadWorkflowConfig(env)),
     agentEgressProxyPort: values.AGENT_EGRESS_PROXY_PORT,
+    agentEgressProxyHost: values.AGENT_EGRESS_PROXY_HOST,
     sessionAuthorisation: {
       enabled: values.DISCOVERY_SESSION_AUTHORISATION,
       discoveryTtlMs: values.DISCOVERY_SESSION_DISCOVERY_TTL_MS,

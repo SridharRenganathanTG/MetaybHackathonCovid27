@@ -60,6 +60,8 @@ export interface EgressProxyOptions {
   idleTimeoutMs?: number;
   /** Loopback port to listen on; 0 (default) picks a free port. */
   listenPort?: number;
+  /** Listen address: loopback unless the agent runs as a separate service on a private network. */
+  listenHost?: string;
   /**
    * Session-scoped authorisation. With it, a request carrying a valid grant's proxy credentials is judged
    * by the configured policy plus that grant's host; a request refused by the configured policy without
@@ -149,10 +151,12 @@ export class EgressProxy {
         this.starting = null;
         reject(error);
       });
-      server.listen(this.options.listenPort ?? 0, "127.0.0.1", () => {
+      const host = this.options.listenHost ?? "127.0.0.1";
+      server.listen(this.options.listenPort ?? 0, host, () => {
         const address = server.address() as net.AddressInfo;
         this.server = server;
-        resolve(`http://127.0.0.1:${address.port}`);
+        // This process reaches it over loopback whatever the listen address ("::" and "0.0.0.0" include loopback).
+        resolve(host === "::1" ? `http://[::1]:${address.port}` : `http://127.0.0.1:${address.port}`);
       });
     });
     return this.starting;

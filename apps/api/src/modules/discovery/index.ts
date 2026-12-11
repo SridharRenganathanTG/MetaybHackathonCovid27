@@ -119,7 +119,7 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     authorisations
   });
   const agentEgressProxy =
-    config.agentEgressProxyPort > 0 ? new EgressProxy({ policy: config.policy, resolver, listenPort: config.agentEgressProxyPort, authorisations }) : null;
+    config.agentEgressProxyPort > 0 ? new EgressProxy({ policy: config.policy, resolver, listenPort: config.agentEgressProxyPort, listenHost: config.agentEgressProxyHost, authorisations }) : null;
 
   if (process.env.NODE_ENV !== "test") {
     if (config.access.apiKeys.length === 0) {

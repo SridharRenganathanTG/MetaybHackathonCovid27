@@ -249,6 +249,12 @@ app.post('/sessions', needPasscode, async (req, res) => {
 			return res.status(502).json({ error: (err as Error).message });
 		}
 	}
+	// A page that never opens its voice socket (closed early, crashed) would keep this Chrome forever.
+	setTimeout(() => {
+		if (voiceSockets.has(session.id) || sessions.get(session.id) !== session) return;
+		log(session.id, 'session.never_connected', { waitedMs: UNOPENED_MS });
+		void endSession(session.id, 'never_connected');
+	}, UNOPENED_MS).unref();
 	res.status(201).json({ sessionId: session.id, token, model: process.env.LLM_MODEL, mode: graph ? 'graph' : 'free', ...(graph ? { product: graph.productName } : {}) });
 });
 
@@ -360,7 +366,7 @@ app.use((err: Error, req: express.Request, res: express.Response, _next: express
 	res.status(500).json({ error: err.message });
 });
 
-// AGENT_PORT (shared apps/.env), else PORT; 4100 so it never clashes with apps/api on 4000.
+// AGENT_PORT (shared apps/.env), else PORT; 4100 by default.
 const port = Number(process.env.AGENT_PORT ?? process.env.PORT ?? 4100);
 // Express 5 hands listen errors (e.g. port in use) to this callback instead of throwing.
 const server = app.listen(port, (err) => {
@@ -376,6 +382,7 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
 const ORPHAN_MS = num(process.env.AGENT_SESSION_ORPHAN_MS, 60_000);
 const voiceSockets = new Map<string, number>();
 const orphanTimers = new Map<string, NodeJS.Timeout>();
+const UNOPENED_MS = num(process.env.AGENT_SESSION_UNOPENED_MS, 30_000);
 server.on('upgrade', (req, socket, head) => {
 	const url = new URL(req.url ?? '', 'http://x');
 	const id = /^\/sessions\/([^/]+)\/voice$/.exec(url.pathname)?.[1];

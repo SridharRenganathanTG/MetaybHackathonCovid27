@@ -1,7 +1,8 @@
 # Deploying MetaMate (Railway + Vercel)
 
 - **Agent** (`apps/agent`) runs on **Railway**. It needs a real Chrome and long-lived WebSockets, which serverless platforms can't provide.
-- **Web** (`apps/web`) runs on **Vercel**.
+- **Web** (`apps/web`) runs on **Vercel**, including `/admin`, the database and `/api/v1/*`.
+- **Discovery** (`apps/api`) runs on **Railway** as a second service. It prepares a product before its demo: it explores the site in a real browser, signs in with the prospect's demo account, and builds the plan the agent follows. It needs a real browser, long-running processes and in-memory state, so it can't run on Vercel. See step 6.
 - **LiveKit Cloud** carries the video calls. Nothing to deploy for it.
 
 ```
@@ -77,7 +78,61 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
 - From a second device, open the expert invite link, enter the passcode, and join. All three of you should hear each other.
 - If the call never starts, check Railway's **Deploy Logs**. `Could not get a LiveKit token` means `WEB_URL` is wrong or the passcodes differ.
 
+## 5. Database and /admin
+The web app stores clients, bookings and conversations in Postgres and serves `/admin` and `/api/v1/*` itself. (Product discovery is a separate service: step 6.)
+
+1. Create the tables once, from your machine, against the production database:
+   `DATABASE_URL=<prod url> npm run db:push --workspace=apps/web`
+2. Optional sample data: `DATABASE_URL=<prod url> npm run db:seed --workspace=apps/web` (remove it with `-- --clear`).
+3. Open `https://<web>.vercel.app/admin`.
+
+**Admin login.** The first login on an empty `admin_users` table creates `admin` with `ADMIN_BOOTSTRAP_PASSWORD` (or `admin` when unset). There is no change-password screen yet. To change a password, or add an admin, run this against the production database:
+`DATABASE_URL=<prod url> npm run admin:set-password --workspace=apps/web -- admin "<new password>"`
+
+## 6. Discovery (Railway, second service)
+Without it, MetaMate still gives free-form demos, but it can't prepare a product, follow a verified plan or sign in to a product behind a login.
+
+1. In the same Railway project, click **New → GitHub Repo**, pick this repo again, and name the service `discovery`. The name is used in the private addresses below.
+2. Under **Settings → Config-as-code**, set the config file path to `/apps/api/railway.json`. It builds `apps/api/Dockerfile` and checks `/api/v1/health`. Without this setting, Railway reads the root `railway.json` and builds the agent again.
+3. Under **Settings → Networking**, click **Generate Domain** with target port **4000**. You get `https://<discovery>.up.railway.app`, which the web app calls. Don't give port 4010 a public domain: it's the agent's egress proxy and must stay on the private network.
+4. Set these **Variables** on `discovery`:
+
+   | Variable | Value |
+   |---|---|
+   | `PORT` | `4000` |
+   | `DISCOVERY_API_KEYS` | a long random key, at least 24 characters. Required in production |
+   | `DISCOVERY_SESSION_AUTHORISATION` | `true`, so a prospect can prepare any public website |
+   | `AGENT_EGRESS_PROXY_PORT` | `4010` |
+   | `AGENT_EGRESS_PROXY_HOST` | `::`, so the agent can reach the proxy over Railway's private network |
+   | `GROQ_API_KEY`, `GROQ_MODEL`, `AI_PROVIDER` | as in `apps/api/.env` |
+   | `FRONTEND_URL` | `https://<web>.vercel.app` |
+   | `DISCOVERY_CHROMIUM_SANDBOX` | leave unset. Set it to `false` only if the deploy log says Chromium can't start its sandbox; the container already runs as a non-root user |
+
+   Don't set `DISCOVERY_PRIVATE_NETWORK_EXCEPTIONS`: it's refused in production.
+5. Add these **Variables** to the **agent** service:
+
+   | Variable | Value |
+   |---|---|
+   | `DISCOVERY_API_URL` | `http://discovery.railway.internal:4000` (private network) |
+   | `DISCOVERY_API_KEY` | the same key as `DISCOVERY_API_KEYS` above |
+   | `AGENT_EGRESS_PROXY_URL` | `http://discovery.railway.internal:4010` |
+   | `AGENT_SERVICE_SECRET` | a long random value, the same on Vercel |
+
+6. Add these **Environment Variables** on **Vercel**, then redeploy:
+
+   | Variable | Value |
+   |---|---|
+   | `DISCOVERY_API_URL` | `https://<discovery>.up.railway.app` |
+   | `DISCOVERY_API_KEY` | the same key as `DISCOVERY_API_KEYS` |
+   | `AGENT_SERVICE_SECRET` | the same value as on the agent |
+
+7. Check it:
+   - `https://<discovery>.up.railway.app/api/v1/health` returns `"status":"healthy"`.
+   - The discovery deploy log shows `Agent browser egress proxy on …`.
+   - Start a demo of a public site. The call shows "Exploring the product" and then a plan. If it says the agent needs `AGENT_EGRESS_PROXY_URL`, step 5 is missing on the agent.
+
 ## Limits
-- **One agent replica.** Sessions live in memory, so don't scale Railway past 1.
-- **Railway trial:** $5 of credit for 30 days and a 1 GB memory cap. Each call runs its own Chrome, so plan on about one call at a time. The Hobby plan removes the cap.
+- **One agent replica and one discovery replica.** Sessions, prepared products, demo accounts and access grants live in memory, so don't scale either past 1. A redeploy forgets prepared products: prepare again after one.
+- **Memory.** Discovery runs its own headless browser while it prepares a product, about 300–400 MB, so give it its own service rather than sharing the agent's 1 GB.
+- **Railway trial:** $5 of credit for 30 days and a 1 GB memory cap. Each call runs its own browser (Chrome's headless shell): about 400 MB for the whole agent during a call, so two calls fit at a time. The Hobby plan removes the cap.
 - **Briefs** (the handoff notes between prospect and expert) live in the agent's memory and are lost on redeploy.

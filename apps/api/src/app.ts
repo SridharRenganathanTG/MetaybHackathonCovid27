@@ -22,23 +22,14 @@ app.use(express.json());
 app.get("/api/v1/health", (_req, res) => {
   res.status(200).json({
     success: true,
-    service: "MetaMate API",
+    service: "MetaMate discovery",
     status: "healthy"
   });
 });
 
 app.use("/api/v1/discovery", discoveryModule.router);
 
-// Demo transcripts and reports need Postgres. The db module refuses to load without DATABASE_URL,
-// so it is only imported when configured; discovery keeps working without a database.
-if (process.env.DATABASE_URL) {
-  const { demos } = await import("./demos.js");
-  app.use("/api/v1/demos", demos);
-} else {
-  app.use("/api/v1/demos", (_req, res) => {
-    res.status(503).json({ success: false, error: "Demo recording is not configured (DATABASE_URL)" });
-  });
-}
+// Demo transcripts, reports and admin live in the web app (apps/web/src/lib/server) since the API move.
 
 app.use(apiErrorHandler);
 

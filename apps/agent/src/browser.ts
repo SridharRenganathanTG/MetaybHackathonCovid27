@@ -54,7 +54,11 @@ export async function openBrowser(egress?: EgressCredential) {
 		// Chrome refuses to start as root (the usual container user) with its sandbox on.
 		...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
 	];
-	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args, ...(proxy ? { proxy } : {}) } } }), { mode: 0o600 });
+	// BROWSER_CHANNEL=chromium-headless-shell (the Docker image sets it): Chrome's automation build, under half the
+	// memory of full headless Chrome (162 vs 349 MB measured on our demo app). Unset: this machine's Chrome.
+	const channel = process.env.BROWSER_CHANNEL;
+	const launchOptions = { ...(channel ? { channel } : {}), args, ...(proxy ? { proxy } : {}) };
+	await writeFile(config, JSON.stringify({ browser: channel ? { browserName: 'chromium', launchOptions } : { launchOptions } }), { mode: 0o600 });
 
 	const client = new Client({ name: 'metamate', version: '0.1.0' });
 	await client.connect(new StdioClientTransport({

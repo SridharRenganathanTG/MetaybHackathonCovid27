@@ -6,6 +6,9 @@ import { z } from "zod";
  *   {"type":"stage","stage":"explore","status":"started"} … {"type":"done","data":{graphId,…}} | {"type":"error",…}
  * The discovery API key stays on this server; the browser only ever talks to our own origin.
  */
+// Exploring and analysing a product streams for up to about two minutes: allow it on serverless hosts (Vercel).
+export const maxDuration = 300;
+
 const DISCOVERY_API_URL = process.env.DISCOVERY_API_URL ?? "http://localhost:4000";
 
 const bodySchema = z.object({

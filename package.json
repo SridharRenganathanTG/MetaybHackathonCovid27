@@ -11,14 +11,14 @@
     "dev": "concurrently -n web,api,agent -c cyan,yellow,magenta \"npm run dev:web\" \"npm run dev:api\" \"npm run dev:agent\"",
     "dev:lan": "node scripts/dev-lan.mjs",
     "dev:web": "npm run dev --workspace=apps/web",
-    "dev:agent": "npm run dev --workspace=apps/agent",
     "dev:api": "npm run dev --workspace=apps/api",
+    "dev:agent": "npm run dev --workspace=apps/agent",
     "build": "npm run build --workspaces --if-present",
-    "start": "concurrently -n web,agent -c cyan,magenta \"npm run start:web\" \"npm run start:agent\"",
+    "start": "concurrently -n web,api,agent -c cyan,yellow,magenta \"npm run start:web\" \"npm run start:api\" \"npm run start:agent\"",
     "start:lan": "node scripts/start-lan.mjs",
     "start:web": "npm run start --workspace=apps/web",
-    "start:agent": "npm run start --workspace=apps/agent",
-    "start:api": "npm run start --workspace=apps/api"
+    "start:api": "npm run start --workspace=apps/api",
+    "start:agent": "npm run start --workspace=apps/agent"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"
