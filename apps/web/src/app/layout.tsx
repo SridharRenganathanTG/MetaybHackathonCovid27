@@ -29,7 +29,20 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${jakarta.variable} ${bricolage.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col bg-canvas text-fg">{children}</body>
+      <body className="flex min-h-full flex-col bg-canvas text-fg">
+        {/* Recolours the logo image (cyan → purple) to the brand's wine → orange; used from globals.css */}
+        <svg aria-hidden="true" className="absolute size-0">
+          <filter id="mm-ember-map" colorInterpolationFilters="sRGB">
+            <feColorMatrix type="matrix" values="0.3 0.6 0.1 0 0  0.3 0.6 0.1 0 0  0.3 0.6 0.1 0 0  0 0 0 1 0" />
+            <feComponentTransfer>
+              <feFuncR type="table" tableValues="0.36 0.62 0.96 1" />
+              <feFuncG type="table" tableValues="0.04 0.1 0.42 0.62" />
+              <feFuncB type="table" tableValues="0.16 0.2 0.12 0.3" />
+            </feComponentTransfer>
+          </filter>
+        </svg>
+        {children}
+      </body>
     </html>
   );
 }

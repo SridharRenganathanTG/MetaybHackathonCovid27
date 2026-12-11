@@ -112,7 +112,7 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
             person.
           </p>
 
-          <div className="relative mt-5 overflow-hidden rounded-[24px] border border-human/30 bg-[linear-gradient(150deg,rgb(234_88_12/0.1),#fff_60%)] px-6 py-5 shadow-panel">
+          <div className="relative mt-5 overflow-hidden rounded-[24px] border border-human/30 bg-[linear-gradient(150deg,rgb(124_58_237/0.1),#fff_60%)] px-6 py-5 shadow-panel">
             <div className="text-sm font-medium text-human">Their question</div>
             <p className="font-display mt-1.5 text-xl leading-snug font-semibold text-fg sm:text-2xl">
               &ldquo;{brief.question}&rdquo;
@@ -157,7 +157,7 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
             <button
               type="button"
               onClick={join}
-              className="mt-3 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,#a63ee0,#5a6cf2_60%,#3b82f6)] text-base font-semibold text-white shadow-[0_10px_30px_-8px_rgb(90_108_242/0.6)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="mt-3 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[linear-gradient(90deg,var(--mm-c3),var(--mm-c2)_60%,var(--mm-c3))] text-base font-semibold text-white shadow-[0_10px_30px_-8px_rgb(var(--mm-c2-rgb)/0.6)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               Join the call
               <svg
@@ -294,12 +294,13 @@ function Preview({
             <span
               className="relative flex size-20 items-center justify-center rounded-full p-[3px] transition-transform duration-100"
               style={{
-                background: "conic-gradient(from 200deg, #1ec4f2, #5a6cf2, #a63ee0, #d9531e, #1ec4f2)",
+                background:
+                  "conic-gradient(from 200deg, var(--mm-c1), var(--mm-c2), var(--mm-c3), var(--mm-c3), var(--mm-c1))",
                 transform: `scale(${1 + level * 0.08})`,
-                boxShadow: `0 0 ${20 + level * 40}px rgb(90 108 242 / ${0.35 + level * 0.4})`,
+                boxShadow: `0 0 ${20 + level * 40}px rgb(var(--mm-c2-rgb) / ${0.35 + level * 0.4})`,
               }}
             >
-              <span className="flex size-full items-center justify-center rounded-full bg-[linear-gradient(140deg,#1ec4f2,#7b5cf0_50%,#d9531e)] text-2xl font-semibold">
+              <span className="flex size-full items-center justify-center rounded-full bg-[linear-gradient(140deg,var(--mm-c1),#7b5cf0_50%,var(--mm-c3))] text-2xl font-semibold">
                 {name.slice(0, 2).toUpperCase()}
               </span>
             </span>
@@ -346,7 +347,7 @@ function Bars({ values, level }: { values: number[]; level: number }) {
       {values.map((h, i) => (
         <span
           key={i}
-          className="w-[3px] rounded-full bg-[linear-gradient(#1ec4f2,#a63ee0)] transition-[height] duration-100"
+          className="w-[3px] rounded-full bg-[linear-gradient(var(--mm-c1),var(--mm-c3))] transition-[height] duration-100"
           style={{ height: `${6 + h * (6 + level * 34)}px`, opacity: 0.5 + level * 0.5 }}
         />
       ))}
@@ -402,7 +403,7 @@ function NotesCard({ brief }: { brief: HandoffBrief }) {
   const [head, ...points] = parts.filter(Boolean);
 
   return (
-    <div className="mt-4 rounded-[24px] border border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,rgb(30_196_242/0.5),rgb(166_62_224/0.5),rgb(217_83_30/0.35))_border-box] px-6 py-5 shadow-panel">
+    <div className="mt-4 rounded-[24px] border border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,rgb(var(--mm-c1-rgb)/0.5),rgb(var(--mm-c3-rgb)/0.5),rgb(217_83_30/0.35))_border-box] px-6 py-5 shadow-panel">
       <div className="flex items-center gap-2 text-subtle">
         <svg
           viewBox="0 0 24 24"

@@ -3,19 +3,18 @@
 // A sine-like wave that repeats every 1440px, drawn twice as wide so sliding it by half loops seamlessly.
 const wave = (y: number, a: number) =>
   `M0 ${y} Q360 ${y - 2 * a} 720 ${y} T1440 ${y} T2160 ${y} T2880 ${y} L2880 900 L0 900Z`;
-const line = (y: number, a: number) =>
-  `M0 ${y} Q360 ${y - 2 * a} 720 ${y} T1440 ${y} T2160 ${y} T2880 ${y}`;
+const line = (y: number, a: number) => `M0 ${y} Q360 ${y - 2 * a} 720 ${y} T1440 ${y} T2160 ${y} T2880 ${y}`;
 
 const layers = [
-  { d: wave(470, 70), from: "#1ec4f2", to: "#a63ee0", opacity: 0.15, secs: 26 },
+  { d: wave(470, 70), from: "var(--mm-c1)", to: "var(--mm-c3)", opacity: 0.15, secs: 26 },
   {
     d: wave(540, -60),
-    from: "#a63ee0",
-    to: "#5a6cf2",
+    from: "var(--mm-c3)",
+    to: "var(--mm-c2)",
     opacity: 0.18,
     secs: 34,
   },
-  { d: wave(620, 45), from: "#5a6cf2", to: "#1ec4f2", opacity: 0.1, secs: 22 },
+  { d: wave(620, 45), from: "var(--mm-c2)", to: "var(--mm-c1)", opacity: 0.1, secs: 22 },
 ];
 
 // Fixed positions so server and browser render the same dots.
@@ -24,7 +23,7 @@ const dots = Array.from({ length: 28 }, (_, i) => ({
   top: 18 + ((i * 53) % 62),
   size: 3 + (i % 3) * 2,
   delay: (i * 0.7) % 5,
-  color: i % 3 === 0 ? "#1ec4f2" : i % 3 === 1 ? "#a63ee0" : "#5a6cf2",
+  color: i % 3 === 0 ? "var(--mm-c1)" : i % 3 === 1 ? "var(--mm-c3)" : "var(--mm-c2)",
 }));
 
 export function HeroBackdrop() {
@@ -40,17 +39,10 @@ export function HeroBackdrop() {
       >
         <defs>
           {layers.map((l, i) => (
-            <linearGradient
-              key={i}
-              id={`mm-silk-${i}`}
-              x1="0"
-              x2="1"
-              y1="0"
-              y2="0.4"
-            >
-              <stop offset="0" stopColor={l.from} />
-              <stop offset="0.5" stopColor={l.to} />
-              <stop offset="1" stopColor={l.from} />
+            <linearGradient key={i} id={`mm-silk-${i}`} x1="0" x2="1" y1="0" y2="0.4">
+              <stop offset="0" style={{ stopColor: l.from }} />
+              <stop offset="0.5" style={{ stopColor: l.to }} />
+              <stop offset="1" style={{ stopColor: l.from }} />
             </linearGradient>
           ))}
         </defs>

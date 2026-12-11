@@ -28,7 +28,8 @@ function Spot({ children, className }: { children: ReactNode; className?: string
     <div
       className={cn(
         "relative rounded-xl transition-[box-shadow] duration-700",
-        on && "z-10 shadow-[0_0_0_2px_var(--color-brand),0_0_40px_4px_rgb(90_108_242/0.35),0_0_0_9999px_rgb(20_20_60/0.16)]",
+        on &&
+          "z-10 shadow-[0_0_0_2px_var(--color-brand),0_0_40px_4px_rgb(var(--mm-c2-rgb)/0.35),0_0_0_9999px_rgb(20_20_60/0.16)]",
         className,
       )}
     >
@@ -76,7 +77,9 @@ export function ProductStage({
                   src={`data:image/jpeg;base64,${frame}`}
                   alt="MetaMate's screen"
                   className="h-full w-full object-contain"
-                  onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || DEFAULT_RATIO)}
+                  onLoad={(e) =>
+                    setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || DEFAULT_RATIO)
+                  }
                 />
               )
             )}
@@ -122,7 +125,9 @@ function LiveVideo({ stream, onRatio }: { stream: MediaStream; onRatio: (ratio: 
       playsInline
       muted
       aria-label="MetaMate's screen"
-      onLoadedMetadata={(e) => e.currentTarget.videoHeight && onRatio(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
+      onLoadedMetadata={(e) =>
+        e.currentTarget.videoHeight && onRatio(e.currentTarget.videoWidth / e.currentTarget.videoHeight)
+      }
       onResize={(e) => e.currentTarget.videoHeight && onRatio(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
       className="h-full w-full object-contain"
     />
@@ -179,7 +184,9 @@ function LoginScreen() {
         <div className="text-lg font-semibold">StockPilot</div>
         <div className="mt-1 text-sm text-subtle">Sign in to your workspace</div>
         <div className="mt-5 space-y-3">
-          <div className="rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-muted">demo@stockpilot.app</div>
+          <div className="rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-muted">
+            demo@stockpilot.app
+          </div>
           <div className="rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-muted">••••••••••</div>
           <div className="rounded-md bg-brand py-2 text-center text-sm font-medium text-white ring-2 ring-brand/40">
             Signing in…
@@ -243,7 +250,11 @@ function Dashboard() {
       </Spot>
       <div className="mt-4 flex h-64 items-end gap-2 rounded-xl border border-line bg-surface p-5">
         {bars.map((h, i) => (
-          <div key={i} className="flex-1 rounded-sm bg-gradient-to-t from-brand/40 to-brand" style={{ height: `${h}%` }} />
+          <div
+            key={i}
+            className="flex-1 rounded-sm bg-gradient-to-t from-brand/40 to-brand"
+            style={{ height: `${h}%` }}
+          />
         ))}
       </div>
     </div>

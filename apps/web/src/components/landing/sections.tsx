@@ -32,7 +32,7 @@ const steps = [
     visual: (
       <MiniCard>
         <div className="text-[11px] text-muted">How would you like your demo?</div>
-        <div className="mt-2 rounded-lg border border-brand/40 bg-canvas px-2.5 py-1.5 text-xs font-medium shadow-[0_0_0_3px_rgb(90_108_242/0.08)]">
+        <div className="mt-2 rounded-lg border border-brand/40 bg-canvas px-2.5 py-1.5 text-xs font-medium shadow-[0_0_0_3px_rgb(var(--mm-c2-rgb)/0.08)]">
           MetaMate demo, now
         </div>
         <div className="mt-1.5 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-muted">
@@ -114,7 +114,7 @@ function Journey() {
         {/* Who leads, as a line: cool while MetaMate drives, warm when a person steps in */}
         <div
           aria-hidden="true"
-          className="mm-draw absolute top-[11px] right-[calc(25%-30px)] left-3 hidden h-[3px] rounded-full bg-[linear-gradient(90deg,#1ec4f2_0%,#5a6cf2_35%,#a63ee0_52%,#7c3aed_62%,#7c3aed_78%,#cdd3e7_100%)] lg:block"
+          className="mm-draw absolute top-[11px] right-[calc(25%-30px)] left-3 hidden h-[3px] rounded-full bg-[linear-gradient(90deg,var(--mm-c1)_0%,var(--mm-c2)_35%,var(--mm-c3)_52%,#7c3aed_62%,#7c3aed_78%,#cdd3e7_100%)] lg:block"
         />
         {steps.map((s, i) => (
           <li key={s.title} className="relative" style={{ "--d": `${i * 4}%` } as React.CSSProperties}>
@@ -160,7 +160,7 @@ function Handoff() {
   return (
     <section
       id="handoff"
-      className="scroll-mt-20 bg-[linear-gradient(180deg,transparent,rgb(90_108_242/0.05)_30%,rgb(166_62_224/0.05)_70%,transparent)] py-24"
+      className="scroll-mt-20 bg-[linear-gradient(180deg,transparent,rgb(var(--mm-c2-rgb)/0.05)_30%,rgb(var(--mm-c3-rgb)/0.05)_70%,transparent)] py-24"
     >
       <div className="mx-auto grid max-w-6xl items-center gap-14 px-6 lg:grid-cols-[1fr_1.05fr]">
         <div>
@@ -190,7 +190,7 @@ function Handoff() {
           <div className="mm-scene-in rounded-[28px] border border-line bg-canvas p-5 shadow-panel">
             <div className="grid grid-cols-3 gap-2.5">
               <Tile name="MetaMate AI" role="Listening">
-                <span className="flex size-11 items-center justify-center rounded-full bg-canvas shadow-[0_0_0_2px_#1ec4f2,0_0_0_5px_rgb(166_62_224/0.3)]">
+                <span className="flex size-11 items-center justify-center rounded-full bg-canvas shadow-[0_0_0_2px_var(--mm-c1),0_0_0_5px_rgb(var(--mm-c3-rgb)/0.3)]">
                   <LogoMark className="size-6" />
                 </span>
               </Tile>
@@ -250,7 +250,7 @@ function TwoWays() {
         text="Visitors choose. Both run on your real product, and both can end with a person on the call."
       />
       <div className="mm-split mt-12 grid gap-6 lg:grid-cols-2">
-        <div className="mm-split-l relative rounded-[28px] border border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#1ec4f2,#5a6cf2,#a63ee0)_border-box] p-8 shadow-panel">
+        <div className="mm-split-l relative rounded-[28px] border border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,var(--mm-c1),var(--mm-c2),var(--mm-c3))_border-box] p-8 shadow-panel">
           <h3 className="font-display text-2xl font-semibold tracking-tight">MetaMate, right now</h3>
           <p className="mt-2 text-muted">For the visitor who wants to see it today, at 11 pm, from anywhere.</p>
           <ul className="mt-6 space-y-3 text-sm">
@@ -266,7 +266,7 @@ function TwoWays() {
           </ul>
         </div>
 
-        <div className="mm-split-r relative rounded-[28px] border border-human/30 bg-[linear-gradient(160deg,rgb(90_108_242/0.08),rgb(166_62_224/0.05)_35%,#fff_60%),linear-gradient(#fff,#fff)] p-8 shadow-panel">
+        <div className="mm-split-r relative rounded-[28px] border border-human/30 bg-[linear-gradient(160deg,rgb(var(--mm-c2-rgb)/0.08),rgb(var(--mm-c3-rgb)/0.05)_35%,#fff_60%),linear-gradient(#fff,#fff)] p-8 shadow-panel">
           <h3 className="font-display text-2xl font-semibold tracking-tight">With a specialist, booked</h3>
           <p className="mt-2 text-muted">For bigger deals, where a person should be there from the start.</p>
           <ul className="mt-6 space-y-3 text-sm">
@@ -333,7 +333,7 @@ function Compare() {
         {/* The MetaMate column, filling from the top */}
         <div
           aria-hidden="true"
-          className="mm-fill absolute inset-y-0 right-0 w-40 bg-[linear-gradient(180deg,rgb(90_108_242/0.09),rgb(166_62_224/0.07))]"
+          className="mm-fill absolute inset-y-0 right-0 w-40 bg-[linear-gradient(180deg,rgb(var(--mm-c2-rgb)/0.09),rgb(var(--mm-c3-rgb)/0.07))]"
         />
         <table className="relative w-full text-left text-sm">
           <thead>
@@ -518,7 +518,7 @@ function MiniCard({ children, tone }: { children: ReactNode; tone?: "human" }) {
       className={cn(
         "rounded-2xl border bg-canvas p-3.5 shadow-panel",
         tone === "human"
-          ? "border-human/30 bg-[linear-gradient(160deg,rgb(90_108_242/0.07),rgb(166_62_224/0.04)_40%,#fff)]"
+          ? "border-human/30 bg-[linear-gradient(160deg,rgb(var(--mm-c2-rgb)/0.07),rgb(var(--mm-c3-rgb)/0.04)_40%,#fff)]"
           : "border-line",
       )}
     >

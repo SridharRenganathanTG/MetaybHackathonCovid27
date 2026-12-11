@@ -97,28 +97,31 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   // Full history is kept for the call report; the screen only shows captions.
   // Lines go in speaking order: a spoken line arrives only after its speaker finishes, so it can belong
   // above lines that came in while they were still talking.
-  const addLine = useCallback((speaker: Speaker, name: string, text: string, spokenAt?: number) => {
-    const id = ++lineId.current;
-    const at = spokenAt ?? Date.now();
-    if (spokenAt !== undefined) spokenLines.current.add(id);
-    recordLine(sessionId, { speaker, name, text, at });
-    setLines((prev) => {
-      const i = prev.findLastIndex((l) => l.at <= at);
-      const before = prev[i];
-      // Speech recognition ends a turn at short pauses: glue a person's fragments back into one line.
-      if (
-        before &&
-        spokenAt !== undefined &&
-        spokenLines.current.has(before.id) &&
-        before.speaker === speaker &&
-        before.name === name &&
-        at - before.at < MERGE_LINE_MS
-      ) {
-        return prev.map((l) => (l === before ? { ...l, text: `${l.text} ${text}` } : l));
-      }
-      return [...prev.slice(0, i + 1), { id, speaker, name, text, at }, ...prev.slice(i + 1)];
-    });
-  }, [sessionId]);
+  const addLine = useCallback(
+    (speaker: Speaker, name: string, text: string, spokenAt?: number) => {
+      const id = ++lineId.current;
+      const at = spokenAt ?? Date.now();
+      if (spokenAt !== undefined) spokenLines.current.add(id);
+      recordLine(sessionId, { speaker, name, text, at });
+      setLines((prev) => {
+        const i = prev.findLastIndex((l) => l.at <= at);
+        const before = prev[i];
+        // Speech recognition ends a turn at short pauses: glue a person's fragments back into one line.
+        if (
+          before &&
+          spokenAt !== undefined &&
+          spokenLines.current.has(before.id) &&
+          before.speaker === speaker &&
+          before.name === name &&
+          at - before.at < MERGE_LINE_MS
+        ) {
+          return prev.map((l) => (l === before ? { ...l, text: `${l.text} ${text}` } : l));
+        }
+        return [...prev.slice(0, i + 1), { id, speaker, name, text, at }, ...prev.slice(i + 1)];
+      });
+    },
+    [sessionId],
+  );
 
   const showCaption = useCallback((speaker: Speaker, name: string, text: string) => {
     setCaption({ speaker, name, text, at: Date.now() });
@@ -905,7 +908,7 @@ function EndedOverlay({ sessionId, lines, product }: { sessionId: string; lines:
         role="dialog"
         aria-modal="true"
         aria-labelledby="mm-feedback-title"
-        className="mm-dialog w-full max-w-md rounded-[32px] border border-transparent bg-[linear-gradient(rgb(255_255_255/0.6),rgb(255_255_255/0.6))_padding-box,linear-gradient(135deg,rgb(30_196_242/0.45),rgb(255_255_255/0.7)_45%,rgb(166_62_224/0.45))_border-box] p-2 shadow-[0_40px_90px_-30px_rgb(20_20_60/0.45)]"
+        className="mm-dialog w-full max-w-md rounded-[32px] border border-transparent bg-[linear-gradient(rgb(255_255_255/0.6),rgb(255_255_255/0.6))_padding-box,linear-gradient(135deg,rgb(var(--mm-c1-rgb)/0.45),rgb(255_255_255/0.7)_45%,rgb(var(--mm-c3-rgb)/0.45))_border-box] p-2 shadow-[0_40px_90px_-30px_rgb(20_20_60/0.45)]"
         style={{ animation: "mm-dialog-in 0.35s cubic-bezier(0.22, 1, 0.36, 1)" }}
       >
         <div className="rounded-[26px] bg-canvas px-7 pt-8 pb-7 text-center">
@@ -961,9 +964,9 @@ function EndedOverlay({ sessionId, lines, product }: { sessionId: string; lines:
                     <svg viewBox="0 0 24 24" className="size-10" aria-hidden="true">
                       <defs>
                         <linearGradient id={`mm-star-${n}`} x1="0" y1="0" x2="1" y2="1">
-                          <stop offset="0" stopColor="#1ec4f2" />
-                          <stop offset="0.5" stopColor="#5a6cf2" />
-                          <stop offset="1" stopColor="#a63ee0" />
+                          <stop offset="0" style={{ stopColor: "var(--mm-c1)" }} />
+                          <stop offset="0.5" style={{ stopColor: "var(--mm-c2)" }} />
+                          <stop offset="1" style={{ stopColor: "var(--mm-c3)" }} />
                         </linearGradient>
                       </defs>
                       <path
@@ -1017,7 +1020,7 @@ function EndedOverlay({ sessionId, lines, product }: { sessionId: string; lines:
                 type="button"
                 onClick={send}
                 disabled={rating === 0}
-                className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-[linear-gradient(90deg,#1ec4f2,#5a6cf2_55%,#a63ee0)] font-semibold text-white shadow-[0_12px_28px_-10px_rgb(90_108_242/0.7)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-[linear-gradient(90deg,var(--mm-c1),var(--mm-c2)_55%,var(--mm-c3))] font-semibold text-white shadow-[0_12px_28px_-10px_rgb(var(--mm-c2-rgb)/0.7)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Send feedback
               </button>

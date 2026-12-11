@@ -46,7 +46,7 @@ export function Participants({
           active={agentSpeaking}
           tone="brand"
           avatar={
-            <span className="relative flex size-14 items-center justify-center rounded-full bg-canvas shadow-[0_0_0_3px_#1ec4f2,0_0_0_6px_rgb(166_62_224/0.35)]">
+            <span className="relative flex size-14 items-center justify-center rounded-full bg-canvas shadow-[0_0_0_3px_var(--mm-c1),0_0_0_6px_rgb(var(--mm-c3-rgb)/0.35)]">
               <LogoMark className="size-8" />
             </span>
           }
@@ -136,7 +136,7 @@ function Person({
         "relative flex flex-col items-center overflow-hidden rounded-2xl border bg-canvas px-2 pt-4 pb-3 text-center transition",
         active &&
           tone === "brand" &&
-          "border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#1ec4f2,#a63ee0)_border-box] shadow-glow",
+          "border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,var(--mm-c1),var(--mm-c3))_border-box] shadow-glow",
         active && tone === "human" && "border-human ring-2 ring-human/30",
         !active && "border-line",
       )}
@@ -243,7 +243,7 @@ export function TranscriptFeed({
         l.speaker === "system" ? (
           <div
             key={l.id}
-            className="flex items-center gap-2 rounded-xl border border-brand/20 bg-[linear-gradient(90deg,rgb(30_196_242/0.08),rgb(166_62_224/0.08))] px-3 py-2 text-xs text-fg"
+            className="flex items-center gap-2 rounded-xl border border-brand/20 bg-[linear-gradient(90deg,rgb(var(--mm-c1-rgb)/0.08),rgb(var(--mm-c3-rgb)/0.08))] px-3 py-2 text-xs text-fg"
           >
             <span className="text-brand">⚡</span>
             {l.text}
