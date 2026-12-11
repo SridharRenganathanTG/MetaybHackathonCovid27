@@ -5,11 +5,41 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { errInfo, log } from './log.ts';
 
 const CLI = join(dirname(createRequire(import.meta.url).resolve('@cocal/google-calendar-mcp/package.json')), 'build', 'index.js');
+
+// Hosts like Railway only have env vars, no files. There GOOGLE_OAUTH_CREDENTIALS holds the OAuth client JSON itself
+// and GOOGLE_CALENDAR_TOKENS the tokens.json from a local `npm run calendar-auth`; write them to files the MCP server reads.
+const OAuthClient = z.object({ installed: z.object({ client_id: z.string(), client_secret: z.string() }) });
+const jsonOf = (name: string, raw: string) => {
+	try {
+		return JSON.parse(raw) as unknown;
+	} catch {
+		throw new Error(`${name} looks like JSON but doesn't parse`);
+	}
+};
+const inlineCreds = process.env.GOOGLE_OAUTH_CREDENTIALS?.trim();
+const inlineTokens = process.env.GOOGLE_CALENDAR_TOKENS?.trim();
+if (inlineCreds?.startsWith('{') || inlineTokens) {
+	const dir = mkdtempSync(join(tmpdir(), 'gcal-'));
+	if (inlineCreds?.startsWith('{')) {
+		if (!OAuthClient.safeParse(jsonOf('GOOGLE_OAUTH_CREDENTIALS', inlineCreds)).success)
+			throw new Error('GOOGLE_OAUTH_CREDENTIALS must be the OAuth client JSON of a Desktop app (an "installed" key)');
+		process.env.GOOGLE_OAUTH_CREDENTIALS = join(dir, 'gcp-oauth.keys.json');
+		writeFileSync(process.env.GOOGLE_OAUTH_CREDENTIALS, inlineCreds, { mode: 0o600 });
+	}
+	if (inlineTokens) {
+		jsonOf('GOOGLE_CALENDAR_TOKENS', inlineTokens);
+		// The MCP server writes refreshed tokens back here; a redeploy starts again from the variable, which is fine.
+		process.env.GOOGLE_CALENDAR_MCP_TOKEN_PATH = join(dir, 'tokens.json');
+		writeFileSync(process.env.GOOGLE_CALENDAR_MCP_TOKEN_PATH, inlineTokens, { mode: 0o600 });
+	}
+}
 // The agent only reads free/busy and creates events: no listing, editing or deleting someone's calendar.
 const ENABLED = 'get-freebusy,create-event';
 
