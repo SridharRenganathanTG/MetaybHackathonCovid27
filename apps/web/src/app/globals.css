@@ -227,3 +227,58 @@
     border-color: var(--color-line);
   }
 }
+
+/* Landing preview: skeleton shimmer while the "page loads", then content; loops */
+.mm-skel {
+  background: linear-gradient(90deg, #e9ecf5 25%, #f6f7fb 50%, #e9ecf5 75%);
+  background-size: 200% 100%;
+  animation: mm-shimmer 1.2s linear infinite;
+}
+@keyframes mm-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+/* Visible for the first ~2.5 s of each 12 s loop, then fades out */
+@keyframes mm-skel-out {
+  0%,
+  18% {
+    opacity: 1;
+  }
+  24%,
+  96% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+/* Hidden while loading, then fades in and stays until the loop restarts */
+@keyframes mm-line {
+  0%,
+  24% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  30%,
+  94% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mm-skel,
+  [class*="mm-skel-out"],
+  [class*="mm-line"] {
+    animation: none !important;
+  }
+  [class*="mm-skel-out"] {
+    opacity: 0;
+  }
+}
