@@ -41,7 +41,7 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
    | `DEEPGRAM_API_KEY`, `TTS_VOICE` | as in `apps/.env` |
    | `LLM_TIMEOUT_MS`, `MAX_SNAPSHOT_CHARS` | optional, as in `apps/.env` |
    | `AGENT_ALLOW_ANY_SITE` | optional, `0` keeps the agent on the demo's own site |
-   | `TEAM_INVITE_EMAILS`, `SMTP_USER`, `SMTP_PASS` | optional: the agent emails experts the join link when it brings them in |
+   | `TEAM_INVITE_EMAILS`, `SMTP_USER`, `BREVO_API_KEY` | optional: the agent emails experts the join link when it brings them in. Railway blocks SMTP below the Pro plan, so use a Brevo API key, not `SMTP_PASS`. `SMTP_USER` must be a verified sender in Brevo |
 
    Don't set:
    - `AGENT_PORT`, because `PORT` above already sets the port;
