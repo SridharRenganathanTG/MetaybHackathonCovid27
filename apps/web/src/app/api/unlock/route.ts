@@ -8,7 +8,9 @@ function safeNext(raw: string, base: string) {
   if (!raw.startsWith("/") || /[\\\x00-\x1f]/.test(raw)) return "/";
   try {
     const target = new URL(raw, base);
-    return target.origin === new URL(base).origin ? target.pathname + target.search + target.hash : "/";
+    // "/.//evil.com" normalizes to the path "//evil.com", which would leave the site when resolved again.
+    if (target.origin !== new URL(base).origin || target.pathname.startsWith("//")) return "/";
+    return target.pathname + target.search + target.hash;
   } catch {
     return "/";
   }
