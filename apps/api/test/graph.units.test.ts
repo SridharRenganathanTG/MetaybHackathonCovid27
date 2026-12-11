@@ -79,7 +79,8 @@ describe("Product graph construction", () => {
       assert.equal(capability.readiness, readiness, `${id}: ${capability.readinessReasons.join(" ")}`);
       assert.equal(capability.demoCandidate, readiness === "READY_FOR_READ_ONLY_DEMO");
     }
-    assert.equal(graph.metrics.demoCandidates, 2);
+    // Two from the analysis, plus the builder's "View Orders portal" screen capability.
+    assert.equal(graph.metrics.demoCandidates, 3);
     assert.ok(byCap(graph, "cap_delete").restrictions.some((r) => r.includes("risky_label")));
   });
 
@@ -135,9 +136,29 @@ describe("Product graph construction", () => {
     assert.match(reports.navigation.reason ?? "", /No executed/);
   });
 
+  it("adds a View capability only for loaded, reachable screens no ready capability demonstrates", () => {
+    const screens = graph.capabilities.filter((c) => c.capabilityId.startsWith("screen-"));
+    // state_home: only an uncertain analysis capability cites it. state_orders and state_archived are already
+    // demonstrated; state_new (/orders/new) is a create form; state_login is behind authentication;
+    // state_island is not reachable over executed steps.
+    assert.deepEqual(screens.map((c) => [c.capabilityId, c.name]), [["screen-state_home", "View Orders portal"]]);
+    const screen = screens[0]!;
+    assert.equal(screen.action, "view");
+    assert.equal(screen.risk, "low");
+    assert.equal(screen.readiness, "READY_FOR_READ_ONLY_DEMO");
+    assert.equal(screen.verificationScope, "UI_ENTRY_VERIFIED");
+    assert.deepEqual(screen.evidenceIds, ["cap_state_home"]);
+    assert.equal(screen.moduleName, "Screens");
+    assert.equal(graph.nodes.find((n) => n.id === screen.nodeId)!.properties.synthesizedBy, "graph_builder");
+    assert.ok(!graph.capabilities.some((c) => c.capabilityId === "screen-state_new"));
+  });
+
   it("places orphan capabilities in a structural Unclassified group without fabricating modules", () => {
     const modules = graph.nodes.filter((n) => n.type === "MODULE");
-    assert.deepEqual(modules.map((m) => m.label).sort(), ["Orders", "Unclassified"]);
+    assert.deepEqual(modules.map((m) => m.label).sort(), ["Orders", "Screens", "Unclassified"]);
+    const screens = modules.find((m) => m.label === "Screens")!;
+    assert.equal(screens.structural, true);
+    assert.equal(screens.properties.business, false);
     const unclassified = modules.find((m) => m.label === "Unclassified")!;
     assert.equal(unclassified.structural, true);
     assert.equal(unclassified.properties.business, false);
@@ -271,6 +292,18 @@ describe("Product graph repository", () => {
     now += 60_001;
     assert.equal(repository.get(GRAPH_B, "owner-1"), null, "expired");
     assert.equal(repository.size, 0);
+  });
+
+  it("evicts the least recently read graph, so one a live demo keeps reading survives", () => {
+    const repository = new InMemoryProductGraphRepository({ ttlMs: 60_000, maxGraphs: 2, now: () => Date.parse("2026-12-11T10:00:00.000Z") });
+    const GRAPH_C = "33333333-3333-4333-8333-333333333333";
+    repository.put("owner-1", build(GRAPH_A));
+    repository.put("owner-1", build(GRAPH_B));
+    assert.ok(repository.get(GRAPH_A, "owner-1"), "A is read again (in use)");
+    repository.put("owner-1", build(GRAPH_C));
+    assert.ok(repository.get(GRAPH_A, "owner-1"), "the graph in use is kept");
+    assert.equal(repository.get(GRAPH_B, "owner-1"), null, "the least recently read graph is evicted");
+    assert.ok(repository.get(GRAPH_C, "owner-1"));
   });
 });
 

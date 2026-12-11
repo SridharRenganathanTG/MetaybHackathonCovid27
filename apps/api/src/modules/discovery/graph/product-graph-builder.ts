@@ -101,6 +101,8 @@ class Builder {
   private duplicatesMerged = 0;
   private invalidReferences = 0;
   private notImported = 0;
+  /** "View <screen>" capabilities the builder added; they are not analysis orphans. */
+  private readonly screenCapabilities = new Set<string>();
 
   /* Session indexes (server-owned data only). */
   private readonly knownEvidence = new Set<string>();
@@ -159,6 +161,7 @@ class Builder {
       }
       profiles.push(this.addCapability(capability, moduleNodeId, unclassified, entityNodes, reach, startStateId));
     }
+    profiles.push(...this.addScreenCapabilities(profiles, productNodeId, entityNodes, reach, startStateId));
 
     this.importAnalysisRelationships(profiles, entityNodes);
     return this.finish(productNodeId, startStateId, profiles);
@@ -606,9 +609,18 @@ class Builder {
       if (steps) candidates.push({ targetStateNodeId: this.stateNode(stateId), steps: steps.map((s) => this.materialise(s)) });
     }
     // Prefer the states the capability itself cites (over states that merely
-    // hold a cited element), then shorter paths.
+    // hold a cited element), then states whose path, title or headings name
+    // what the capability is about (a capability cited on several screens is
+    // demonstrated on its own screen, not on whichever is closest to the
+    // start), then shorter paths.
     const cited = new Set(stateIds.map((id) => this.stateNode(id)));
-    candidates.sort((a, b) => Number(!cited.has(a.targetStateNodeId)) - Number(!cited.has(b.targetStateNodeId)) || a.steps.length - b.steps.length);
+    const relevance = new Map(allStates.map((id) => [this.stateNode(id), stateRelevance(capability.name, this.statesById.get(id)!)]));
+    candidates.sort(
+      (a, b) =>
+        Number(!cited.has(a.targetStateNodeId)) - Number(!cited.has(b.targetStateNodeId)) ||
+        (relevance.get(b.targetStateNodeId) ?? 0) - (relevance.get(a.targetStateNodeId) ?? 0) ||
+        a.steps.length - b.steps.length
+    );
     const navigation = {
       resolved: candidates.length > 0,
       reason:
@@ -677,6 +689,91 @@ class Builder {
       unclassified
     });
     return profile;
+  }
+
+  /**
+   * Language-model analysis varies between runs and sometimes names no
+   * read-only capability for a screen discovery did load (for example a list
+   * page). Each such screen gets a "View <screen>" capability built only from
+   * server-owned facts: a loaded, non-record, non-authenticated page state,
+   * reached over executed steps, with its page capture as evidence. It claims
+   * nothing beyond "this screen can be shown"; readiness is still classified
+   * by the same deterministic rules as every other capability.
+   */
+  private addScreenCapabilities(
+    profiles: CapabilityProfile[],
+    productNodeId: string,
+    entityNodes: Map<string, string>,
+    reach: Map<string, NavigationStep[]>,
+    startStateId: string | null
+  ): CapabilityProfile[] {
+    const covered = new Set(
+      profiles
+        .filter((p) => p.readiness === "READY_FOR_READ_ONLY_DEMO")
+        .map((p) => p.navigation.candidates[0]?.targetStateNodeId)
+        .filter((id): id is string => id !== undefined)
+    );
+    const added: CapabilityProfile[] = [];
+    const seen = new Set<string>();
+    let groupId: string | null = null;
+    for (const page of this.result.pages) {
+      const state = this.statesById.get(page.stateId);
+      if (!state || seen.has(state.stateId)) continue;
+      seen.add(state.stateId);
+      const node = this.stateNode(state.stateId);
+      if (state.authenticationWall || isRecordUrl(state.url) || !reach.has(state.stateId) || covered.has(node)) continue;
+      // Showing a screen only follows executed, policy-eligible navigation and clicks nothing on it, so a
+      // list page with a blocked button on it can still be shown. Form and payment pages are not offered.
+      if (/\/(new|create|add|edit|delete|remove|checkout|payment|pay)(\/|$)/i.test(safePath(state.url))) continue;
+      const screen = this.clean(state.headings[0], 60) || this.clean(state.title, 60) || safePath(state.url);
+      if (!screen || screen === "/") continue;
+      const name = `View ${screen}`;
+      groupId ??= this.addScreensGroup(productNodeId);
+      const profile = this.addCapability(
+        {
+          capabilityId: `screen-${state.stateId}`,
+          moduleId: null,
+          name,
+          description: `The ${screen} screen, loaded during discovery.`,
+          businessPurpose: "",
+          action: "view",
+          risk: "low",
+          status: "observed",
+          verification: null,
+          stateIds: [state.stateId],
+          elementIds: [],
+          evidenceIds: [state.pageCaptureObservationId],
+          lexicalSupport: lexicalSupport(name, [state.title ?? "", ...state.headings, safePath(state.url)]),
+          uncertainties: []
+        },
+        groupId,
+        true,
+        entityNodes,
+        reach,
+        startStateId
+      );
+      this.nodes.get(profile.nodeId)!.properties.synthesizedBy = "graph_builder";
+      this.screenCapabilities.add(profile.nodeId);
+      added.push(profile);
+    }
+    return added;
+  }
+
+  private addScreensGroup(productNodeId: string): string {
+    const id = this.addNode(
+      "MODULE",
+      "mod:screens",
+      "Screens",
+      null,
+      {
+        business: false,
+        description: "Structural group created by the graph builder for loaded screens the analysis named no read-only capability for. It is not a business module."
+      },
+      [],
+      true
+    );
+    this.addEdge("CONTAINS", productNodeId, id, "structural", [], { relation: "product_has_structural_group" });
+    return id;
   }
 
   /** Path steps reference element nodes; make sure those nodes exist. */
@@ -821,7 +918,7 @@ class Builder {
     const nodes = [...this.nodes.values()];
     const edges = [...this.edges.values()];
     const evidence = this.retainedEvidence(nodes, edges, profiles);
-    const orphans = profiles.filter((p) => p.unclassified).length;
+    const orphans = profiles.filter((p) => p.unclassified && !this.screenCapabilities.has(p.nodeId)).length;
     const metrics = this.metrics(nodes, edges, profiles, evidence.length, orphans);
 
     if (this.analysis.status !== "completed") {
@@ -948,6 +1045,30 @@ class Builder {
 /** Record pages (opaque id in the path) are labelled by their path pattern: titles and headings there usually name a person or customer. */
 function isRecordUrl(url: string | null | undefined): boolean {
   return safePath(url).includes(":id");
+}
+
+/** Verbs and filler that say nothing about which screen a capability belongs to. */
+const GENERIC_WORDS = new Set([
+  "view", "see", "show", "open", "browse", "navigate", "go", "to", "the", "a", "an", "of", "and", "or", "in", "on", "for", "with",
+  "manage", "list", "page", "screen", "tab", "access", "display", "get", "use", "your", "all", "new", "toggle", "overview"
+]);
+const topicWords = (text: string): Set<string> =>
+  new Set(
+    text
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length > 2 && !GENERIC_WORDS.has(w) && !/^\d+$/.test(w))
+      .map((w) => w.replace(/(ies)$/, "y").replace(/(es|s)$/, ""))
+  );
+
+/** How many topic words of the capability's name the state's path, title or headings contain. */
+function stateRelevance(capabilityName: string, state: { url: string; title: string | null; headings: string[] }): number {
+  const wanted = topicWords(capabilityName);
+  if (wanted.size === 0) return 0;
+  const have = topicWords(`${safePath(state.url)} ${state.title ?? ""} ${state.headings.join(" ")}`);
+  let score = 0;
+  for (const w of wanted) if (have.has(w)) score++;
+  return score;
 }
 
 function rank(basis: EdgeBasis): number {

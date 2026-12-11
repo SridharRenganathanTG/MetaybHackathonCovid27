@@ -58,7 +58,12 @@ export class InMemoryProductGraphRepository implements ProductGraphRepository {
       this.graphs.delete(graphId);
       return null;
     }
-    return entry.owner === owner ? entry.graph : null;
+    if (entry.owner !== owner) return null;
+    // Least recently used goes first when the store is full: a graph a live demo keeps reading is not
+    // evicted just because it was created earliest.
+    this.graphs.delete(graphId);
+    this.graphs.set(graphId, entry);
+    return entry.graph;
   }
 
   delete(graphId: string, owner: string): boolean {
