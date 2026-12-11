@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkState, normalise, rejectWorkflow, runWorkflow, snapshotItems, type ExecutorPort, type WorkflowEvent } from './executor.ts';
+import { checkState, normalise, rejectWorkflow, runWorkflow, snapshotItems, snapshotNodes, textMatches, type ExecutorPort, type WorkflowEvent } from './executor.ts';
 import type { Workflow, WorkflowStep } from './discovery-client.ts';
 
 const ORIGIN = 'http://shop.test';
@@ -170,4 +170,100 @@ test('an interruption stops at the next step boundary', async () => {
 	const report = await runWorkflow(productsFlow(), port, ctl.signal);
 	assert.equal(report.outcome, 'interrupted');
 	assert.equal(said.length, 0);
+});
+
+// ── Phase 9: semantic matching on real-world structures ──
+
+test('headings split across nested elements are matched by their accessible name', () => {
+	const snap = page('/faq', 'FAQ', [
+		'- banner [ref=e1]:',
+		'  - heading [level=1] [ref=e2]:',
+		'    - text: Plain answers to the questions',
+		'    - emphasis [ref=e3]: we get most.',
+		'  - heading [level=2] [ref=e4]:',
+		'    - generic [ref=e5]: "01"',
+		'    - text: Pricing & payment',
+	]);
+	const labels = snapshotNodes(snap).filter((n) => n.role === 'heading').map((n) => n.label);
+	assert.deepEqual(labels, ['Plain answers to the questions we get most.', '01 Pricing & payment']);
+	assert.equal(checkState(snap, { ...state('/faq', ['Plain answers to the questions we get most.']), title: 'FAQ' }, ORIGIN).ok, true);
+	assert.equal(checkState(snap, { ...state('/faq', ['Plain answers to other questions']), title: 'FAQ' }, ORIGIN).ok, false, 'different text is still rejected');
+});
+
+test('text is normalised the same way for recorded and on-screen values (Unicode, quotes, dashes, spaces)', () => {
+	assert.ok(textMatches('What’s the difference — Launch vs Storefront?', "What's the difference - Launch vs Storefront?"));
+	assert.ok(textMatches('Get in — touch with us', 'Get in - touch  with us'));
+	assert.ok(!textMatches('Orders', 'Orders archive'), 'no partial matches without a clipped recording');
+});
+
+test('a clipped recorded heading matches only text starting with its stem', () => {
+	const snap = page('/about', 'About', ['- heading "Crafting exceptional, well experienced strategies to drive impactful results with" [level=1] [ref=e1]']);
+	assert.equal(checkState(snap, { ...state('/about', ['Crafting exceptional, well experienced strategies to driv…']), title: 'About' }, ORIGIN).ok, true);
+	assert.equal(checkState(snap, { ...state('/about', ['Crafting something else entirely, to driv…']), title: 'About' }, ORIGIN).ok, false);
+	assert.ok(!textMatches('Craft…', 'Crafting exceptional'), 'a short stem is not distinctive enough');
+});
+
+const clickFlow = (locators: WorkflowStep['locators'], start = '/faq') => workflow([
+	step('OPEN_START_URL', { executionMethod: 'url_navigation', url: `${ORIGIN}${start}`, failurePolicy: { onFailure: 'ABORT', maxRetries: 0 } }),
+	step('SAFE_INTERACTION', { executionMethod: 'element_click', locators, failurePolicy: { onFailure: 'SKIP_CAPABILITY', maxRetries: 0 } }),
+]);
+function scriptedPort(snapshots: string[]) {
+	let i = 0;
+	const calls: string[] = [];
+	const port: ExecutorPort = {
+		origin: ORIGIN,
+		async navigate(url) { calls.push(`navigate ${url}`); return { ok: true, text: snapshots[0]! }; },
+		async click(ref) { calls.push(`click ${ref}`); return { ok: true, text: snapshots.at(-1)! }; },
+		async snapshot() { return snapshots[Math.min(i++, snapshots.length - 1)]!; },
+		emit: () => {}, say: () => {}, escalate: () => {}, waitForSpeech: async () => {},
+	};
+	return { port, calls };
+}
+
+test('disclosure controls: a recorded button matches an explicitly named generic (<summary>), never an unnamed container', async () => {
+	const faq = page('/faq', 'FAQ', [
+		'- group [ref=e1]:',
+		'  - generic "How long does a build take? +" [ref=e2]',
+		'- group [ref=e3]:',
+		'  - generic "Will there be hidden fees? +" [ref=e4]',
+	]);
+	const { port, calls } = scriptedPort([faq]);
+	const report = await runWorkflow(clickFlow([{ strategy: 'role', role: 'button', value: 'How long does a build take? +' }]), port, new AbortController().signal);
+	assert.ok(calls.includes('click e2'), JSON.stringify(report.failed));
+
+	const container = page('/faq', 'FAQ', ['- generic [ref=e1]:', '  - text: How long does a build take? +']);
+	const other = scriptedPort([container]);
+	await runWorkflow(clickFlow([{ strategy: 'role', role: 'button', value: 'How long does a build take? +' }]), other.port, new AbortController().signal);
+	assert.ok(!other.calls.some((c) => c.startsWith('click')), 'an unnamed generic container is never a click target');
+});
+
+test('custom controls are matched by accessible name, including ARIA labels and names built from content', async () => {
+	const snap = page('/faq', 'FAQ', [
+		'- button [expanded] [ref=e1] [cursor=pointer]:',
+		'  - generic [ref=e2]: "01"',
+		'  - heading "What is your typical project timeline?" [level=3] [ref=e3]',
+		'- button "Close menu" [ref=e4] [cursor=pointer]',
+	]);
+	const { port, calls } = scriptedPort([snap]);
+	await runWorkflow(clickFlow([{ strategy: 'role', role: 'button', value: '01 What is your typical project timeline?' }]), port, new AbortController().signal);
+	assert.ok(calls.includes('click e1'));
+	const aria = scriptedPort([snap]);
+	await runWorkflow(clickFlow([{ strategy: 'role', role: 'button', value: 'Close menu' }]), aria.port, new AbortController().signal);
+	assert.ok(aria.calls.includes('click e4'));
+});
+
+test('ambiguous elements are rejected, never guessed', async () => {
+	const snap = page('/faq', 'FAQ', ['- link "Read more" [ref=e1]', '- link "Read more" [ref=e2]']);
+	const { port, calls } = scriptedPort([snap]);
+	const report = await runWorkflow(clickFlow([{ strategy: 'role', role: 'link', value: 'Read more' }]), port, new AbortController().signal);
+	assert.ok(!calls.some((c) => c.startsWith('click')));
+	assert.match(report.failed[0]?.reason ?? '', /exactly one/);
+});
+
+test('a missing element fails the step instead of clicking something similar', async () => {
+	const snap = page('/faq', 'FAQ', ['- link "Pricing plans" [ref=e1]', '- button "Pricing" [ref=e2]']);
+	const { port, calls } = scriptedPort([snap]);
+	const report = await runWorkflow(clickFlow([{ strategy: 'role', role: 'link', value: 'Pricing' }]), port, new AbortController().signal);
+	assert.ok(!calls.some((c) => c.startsWith('click')), 'neither a longer name nor another role is accepted');
+	assert.match(report.failed[0]?.reason ?? '', /0 elements match/);
 });
