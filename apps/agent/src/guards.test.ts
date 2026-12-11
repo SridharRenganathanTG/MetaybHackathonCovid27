@@ -62,9 +62,6 @@ test('risky: payment and logout are blocked, data changes need a yes, normal con
 test('refOf: bare refs pass through, echoed snapshot syntax is reduced', () => {
 	for (const t of ['e8', ' e8 ', '[ref=e8]', 'ref=e8', 'What needs to be done? [ref=e8]']) assert.equal(refOf(t), 'e8');
 	assert.equal(refOf('textbox'), 'textbox');
-	for (const t of ['f4e28', '[ref=f4e28]', 'Password [ref=f4e28]']) assert.equal(refOf(t), 'f4e28');
-	assert.equal(snapshotLine('- textbox "Password" [ref=f4e28]', 'f4e28'), '- textbox "Password" [ref=f4e28]');
-	assert.equal(speakable('The password field (ref f4e28) and Log In button [ref=e36] are ready.'), 'The password field and Log In button are ready.');
 });
 
 test('isYes: go-aheads count, refusals and hedges do not', () => {

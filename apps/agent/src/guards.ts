@@ -76,10 +76,7 @@ export const snapshotLine = (snapshot: string, ref: string) =>
 	snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))?.trim();
 
 /** Models often echo the snapshot syntax ("[ref=e8]", "ref=e8", "Add [ref=e8]"); reduce it to the bare ref. */
-export const refOf = (target: string) => /\bref=((?:f\d+)?e\d+)\b/.exec(target)?.[1] ?? target.trim();
-
-/** An element ref: "e12", or "f4e20" for one inside an iframe (frame 4), e.g. an embedded login form. */
-export const REF = /^(?:f\d+)?e\d+$/;
+export const refOf = (target: string) => /\bref=(e\d+)\b/.exec(target)?.[1] ?? target.trim();
 
 /** If acting on this element is irreversible, the label that matched and whether it is never allowed or needs a yes. */
 export function riskyTarget(args: Record<string, unknown>, snapshot: string): { label: string; kind: 'blocked' | 'confirm' } | undefined {
@@ -97,8 +94,6 @@ export function riskyTarget(args: Record<string, unknown>, snapshot: string): { 
 export function speakable(text: string) {
 	return text
 		.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-		// Element refs ("(ref f4e20)", "[ref=e8]") mean nothing to a listener.
-		.replace(/\s*[([]?\bref[\s=:]*(?:f\d+)?e\d+\b[)\]]?/gi, '')
 		.replace(/https?:\/\/([^\s/)]+)[^\s)]*/g, (_, host: string) => host.replace(/^www\./, ''))
 		.replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+)/gm, '')
 		.replace(/\*\*|__|\*|`/g, '')

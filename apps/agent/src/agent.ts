@@ -8,7 +8,7 @@ import type { joinCall } from './livekit.ts';
 import { errInfo, log, logFile } from './log.ts';
 import { bookMeeting, calendarEnabled, freeBusy, inviteTeam, TEAM_EMAILS, TIME_ZONE } from './calendar.ts';
 import { emailInvite, mailEnabled } from './mailer.ts';
-import { allowedOrigins, checkInput, heardEmail, isOffsite, isYes, newCanary, pageUrlIn, REF, refOf, riskyTarget, snapshotLine, speakable } from './guards.ts';
+import { allowedOrigins, checkInput, heardEmail, isOffsite, isYes, newCanary, pageUrlIn, refOf, riskyTarget, snapshotLine, speakable } from './guards.ts';
 
 /** Follow-up calls can be booked through Google Calendar, or emailed as invite.ics when it isn't available. */
 const bookingEnabled = calendarEnabled || mailEnabled;
@@ -195,7 +195,7 @@ How you demo:
 - You are talking to a business decision-maker: plain words and business value (time saved, money, fewer mistakes), no technical jargon.
 - Everything you write is spoken aloud and shown as captions: plain sentences only, no markdown, lists, emoji or URLs (name the page instead).
 - Tours ("give me a demo", "walk me through it", or the start of the call): one stop at a time. Open one section with a few actions at most, say why it matters, then offer the next stop and end your turn.
-- To target an element, pass only its ref from the latest page snapshot, e.g. target: "e12" (or "f4e20" inside an embedded form). Refs are internal: never say them aloud.
+- To target an element, pass only its ref from the latest page snapshot, e.g. target: "e12".
 - To type into a field and submit it (e.g. add an item), use browser_type with submit: true.
 - Only describe what the latest page snapshot actually shows. Never claim something happened unless the snapshot shows it. Never invent features.
 - If you cannot find a feature, say plainly that you couldn't find it in this demo and offer a colleague who can confirm whether it exists (escalate_to_human with department "product"). Never imply that it exists.
@@ -572,9 +572,9 @@ export class DemoSession {
 		}
 		if (TARGETED.has(name)) {
 			if (typeof args.target === 'string') args.target = refOf(args.target);
-			if (typeof args.target !== 'string' || !REF.test(args.target) || !snapshotLine(this.latestSnapshot, args.target)) {
+			if (typeof args.target !== 'string' || !/^e\d+$/.test(args.target) || !snapshotLine(this.latestSnapshot, args.target)) {
 				log(this.id, 'guard.bad_ref_failed', { name, args });
-				return `Error: target must be a ref like "e12" or "f4e20" from the latest page snapshot; ${JSON.stringify(args.target)} is not in it. If the control only shows on hover (e.g. a delete button on a list row), browser_hover the row first, then use the ref that appears.`;
+				return `Error: target must be a ref like "e12" from the latest page snapshot; ${JSON.stringify(args.target)} is not in it. If the control only shows on hover (e.g. a delete button on a list row), browser_hover the row first, then use the ref that appears.`;
 			}
 			const risky = name === 'browser_hover' ? undefined : riskyTarget(args, this.latestSnapshot);
 			if (risky?.kind === 'confirm' && !this.approved) {
