@@ -15,11 +15,25 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
   const [brief, setBrief] = useState<HandoffBrief | null>(null);
   const [stage, setStage] = useState<Stage>("brief");
   const [now, setNow] = useState<number | null>(null);
+  const [name, setName] = useState("");
 
-  // Load the brief. Swap the mock for: fetch(`/api/escalations/${sessionId}`)
+  // The real brief, saved when MetaMate asked for a person. Until there is one, show the sample and keep checking.
   useEffect(() => {
-    const t = setTimeout(() => setBrief(getMockBrief(sessionId)), 300);
-    return () => clearTimeout(t);
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      const res = await fetch(`/api/briefs/${encodeURIComponent(sessionId)}`).catch(() => null);
+      const real = res?.ok ? ((await res.json()) as HandoffBrief) : null;
+      if (stop) return;
+      setBrief((b) => real ?? b ?? getMockBrief(sessionId));
+      if (real) setName((n) => n || real.member.name);
+      else timer = setTimeout(load, 3000);
+    };
+    void load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
   }, [sessionId]);
 
   useEffect(() => {
@@ -49,8 +63,8 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
     return (
       <ExpertCall
         sessionId={sessionId}
-        name={brief.member.name}
-        prospectName={brief.prospect.name}
+        name={name.trim() || brief.member.name}
+        prospectName={brief.real ? "Prospect" : brief.prospect.name}
         onLeave={() => setStage("left")}
       />
     );
@@ -70,15 +84,22 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pt-6">
       <TopBar live={live} />
 
+      {!brief.real && (
+        <p className="mt-6 rounded-xl border border-warning/30 bg-canvas/80 px-3 py-2 text-xs text-warning">
+          MetaMate hasn&apos;t asked for anyone on this call yet, so this is a sample brief. It updates by itself.
+        </p>
+      )}
+
       <div className="mt-8">
         <Badge tone="human" dot pulse>
           {dept} needed now
         </Badge>
         <h1 className="mt-3 text-[28px] leading-tight font-semibold tracking-tight">
-          {brief.member.name}, a prospect needs you on a demo
+          {brief.real ? "A prospect needs you on a demo" : `${brief.member.name}, a prospect needs you on a demo`}
         </h1>
         <p className="mt-2 text-muted">
-          MetaMate is showing StockPilot to {brief.prospect.name} from {brief.prospect.company}. This question needs a
+          MetaMate is showing {brief.product ?? "the product"} to{" "}
+          {brief.real ? "a prospect" : `${brief.prospect.name} from ${brief.prospect.company}`}. This question needs a
           person.
         </p>
       </div>
@@ -89,21 +110,34 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
       </Card>
 
       <Card className="mt-3 divide-y divide-line">
-        <Row label="Prospect" value={`${brief.prospect.name} · ${brief.prospect.role}`} />
-        <Row label="Company" value={brief.prospect.company} />
-        <Row label="Interested in" value={brief.interestedIn} />
+        {brief.notes && <Row label="MetaMate's notes" value={brief.notes} />}
+        {!brief.real && <Row label="Prospect" value={`${brief.prospect.name} · ${brief.prospect.role}`} />}
+        {brief.prospect.company && <Row label="Company" value={brief.prospect.company} />}
+        {brief.interestedIn && <Row label="Interested in" value={brief.interestedIn} />}
         <Row label="Why you" value={brief.reason} />
-        <div className="px-4 py-3">
-          <div className="text-xs text-subtle">Seen so far</div>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {brief.seen.map((s) => (
-              <Badge key={s} tone="brand">
-                ✓ {s}
-              </Badge>
-            ))}
+        {brief.seen.length > 0 && (
+          <div className="px-4 py-3">
+            <div className="text-xs text-subtle">Seen so far</div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {brief.seen.map((s) => (
+                <Badge key={s} tone="brand">
+                  ✓ {s}
+                </Badge>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </Card>
+
+      <label className="mt-4 block">
+        <span className="text-xs text-subtle">Join as</span>
+        <input
+          value={name || brief.member.name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={30}
+          className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-canvas px-3 text-fg focus:border-human focus:outline-none"
+        />
+      </label>
 
       {/* Join button stays at the bottom of the screen on phones */}
       <div className="sticky bottom-0 mt-auto -mx-5 bg-gradient-to-t from-canvas via-canvas to-canvas/0 px-5 pt-6 pb-6">

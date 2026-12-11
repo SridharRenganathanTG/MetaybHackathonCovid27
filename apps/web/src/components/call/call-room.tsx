@@ -13,6 +13,7 @@ import { AgendaRail } from "./agenda-rail";
 import { AskBar } from "./agent-dock";
 import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
+import { saveReport, type CallReport } from "@/lib/demo/report";
 import { CallPanel } from "./call-panel";
 import { TeammateCard } from "./teammate-card";
 
@@ -54,6 +55,12 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const [camOn, setCamOn] = useState(false);
   const [selfVideo, setSelfVideo] = useState<MediaStream | null>(null);
   const localCam = useRef<MediaStream | null>(null);
+  // For the call report
+  const [shown, setShown] = useState<string[]>([]);
+  const handoffLog = useRef<CallReport["handoff"]>(undefined);
+  const reportSaved = useRef(false);
+  // Latest call facts for the expert's brief (read inside the event handler)
+  const briefFacts = useRef({ shown: [] as string[], startedAt: 0, product: "StockPilot" });
 
   const agentRef = useRef<DemoAgent | null>(null);
   const lineId = useRef(0);
@@ -131,6 +138,9 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             : e.action.type === "navigate"
               ? e.action.target
               : undefined;
+          // For the report: the agenda chapter if we know it, otherwise what MetaMate did.
+          const shownAs = target ? chapters.find((c) => c.id === target)?.label : e.label;
+          if (shownAs && target !== "login") setShown((v) => (v.includes(shownAs) ? v : [...v, shownAs]));
           if (target) {
             setPage(target);
             if (target !== "login") setVisited((v) => (v.includes(target) ? v : [...v, target]));
@@ -187,9 +197,29 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             reason: e.reason,
             question: e.question,
           });
+          handoffLog.current = { department: e.department, question: e.question, requestedAt: Date.now() };
+          // The brief the expert reads on their invite page before joining.
+          void fetch(`/api/briefs/${encodeURIComponent(sessionId)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              department: e.department,
+              question: e.question,
+              reason: e.reason,
+              notes: e.briefing,
+              seen: briefFacts.current.shown,
+              product: briefFacts.current.product,
+              callStartedAt: briefFacts.current.startedAt || undefined,
+            }),
+          }).catch(() => {});
           addLine("system", "", `Bringing in ${e.department}${e.briefing ? `: ${e.briefing}` : ""}`);
           break;
         case "human.joined":
+          handoffLog.current = {
+            ...(handoffLog.current ?? { department: "sales", question: "Joined the call", requestedAt: Date.now() }),
+            name: e.name,
+            joinedAt: Date.now(),
+          };
           // The expert can join before MetaMate asked for them (e.g. from the invite link), so make a handoff if there is none.
           setHandoff((h) =>
             h
@@ -244,7 +274,27 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     };
 
     return agent.connect(onEvent);
-  }, [started, addLine, enqueueSpeech, showCaption, flashSpotlight, showError]);
+  }, [started, sessionId, addLine, enqueueSpeech, showCaption, flashSpotlight, showError]);
+
+  useEffect(() => {
+    briefFacts.current = { shown, startedAt, product: target?.name ?? "StockPilot" };
+  }, [shown, startedAt, target]);
+
+  // When the call ends, save what happened so "View report" can show it.
+  useEffect(() => {
+    if (!ended || reportSaved.current || !startedAt) return;
+    reportSaved.current = true;
+    saveReport({
+      sessionId,
+      product: target?.name ?? "StockPilot",
+      url: live ? target?.url : undefined,
+      startedAt,
+      endedAt: Date.now(),
+      lines,
+      shown,
+      handoff: handoffLog.current,
+    });
+  }, [ended, sessionId, target, live, startedAt, lines, shown]);
 
   const send = useCallback(
     (text: string) => {
