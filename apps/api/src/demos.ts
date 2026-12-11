@@ -2,11 +2,11 @@ import { Router } from "express";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "./db/index.js";
-import { demoMessages, messageKind, speaker } from "./db/schema.js";
+import { demoMessages, demos as demoClients, messageKind, speaker } from "./db/schema.js";
 import { analyse, buildReport } from "./report.js";
 
 // Demo id = the agent session id the call page already uses (same rule as apps/web's session route).
-const DemoId = z.string().regex(/^[\w-]{1,100}$/, "Bad demo id");
+export const DemoId = z.string().regex(/^[\w-]{1,100}$/, "Bad demo id");
 
 const Message = z.object({
   speaker: z.enum(speaker.enumValues),
@@ -21,6 +21,31 @@ const Message = z.object({
 const RecordBody = z.preprocess((b: any) => (Array.isArray(b?.messages) ? b : { messages: [b] }), z.object({ messages: z.array(Message).min(1).max(500) }));
 
 export const demos = Router();
+
+const str = (max: number) => z.string().trim().max(max).optional();
+// The client behind a demo. Email may be blank (not given yet).
+const DemoBody = z.object({
+  name: str(200),
+  email: z.string().trim().pipe(z.union([z.literal(""), z.email()])).optional(),
+  company: str(200),
+  productUrl: str(2000),
+  productName: str(200),
+});
+
+/** Create or update the client details for a demo. */
+demos.put("/:demoId", async (req, res) => {
+  const demoId = DemoId.safeParse(req.params.demoId);
+  if (!demoId.success) return res.status(400).json({ success: false, error: z.prettifyError(demoId.error) });
+  const body = DemoBody.safeParse(req.body ?? {});
+  if (!body.success) return res.status(400).json({ success: false, error: z.prettifyError(body.error) });
+
+  const [row] = await db
+    .insert(demoClients)
+    .values({ id: demoId.data, ...body.data })
+    .onConflictDoUpdate({ target: demoClients.id, set: { ...body.data, updatedAt: new Date() } })
+    .returning();
+  res.json({ success: true, data: row });
+});
 
 /** Record conversation lines for a demo. */
 demos.post("/:demoId/messages", async (req, res) => {
@@ -54,4 +79,4 @@ demos.get("/:demoId/report", async (req, res) => {
   res.json({ success: true, data: req.query.analyse === "0" ? report : await analyse(report, rows) });
 });
 
-const transcript = (demoId: string) => db.select().from(demoMessages).where(eq(demoMessages.demoId, demoId)).orderBy(asc(demoMessages.at), asc(demoMessages.id));
+export const transcript = (demoId: string) => db.select().from(demoMessages).where(eq(demoMessages.demoId, demoId)).orderBy(asc(demoMessages.at), asc(demoMessages.id));

@@ -75,6 +75,30 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
 - From a second device, open the expert invite link, enter the passcode, and join. All three of you should hear each other.
 - If the call never starts, check Railway's **Deploy Logs**. `Could not get a LiveKit token` means `WEB_URL` is wrong or the passcodes differ.
 
+## 5. API (Railway, second service)
+The API (`apps/api`: clients, bookings, conversations, admin) runs as a second Railway service in the same project.
+
+1. **New → GitHub Repo**, pick this repo again. Leave Root Directory as the repo root.
+2. **Settings → Config file path**: `/apps/api/railway.json`. It builds with Railpack, starts `npm run start --workspace=apps/api`, and health-checks `/api/v1/health`.
+3. **Settings → Networking → Generate Domain** on the port the app logs (it reads Railway's `PORT`).
+4. **Variables:**
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the Postgres connection string |
+   | `JWT_SECRET` | a long random string. **Must** be set: the built-in default is public |
+   | `ADMIN_BOOTSTRAP_PASSWORD` | password for the first `admin` account (default `admin`) |
+   | `FRONTEND_URL` | `https://metayb-hackathon-covid27.vercel.app` (comma-separated list allowed) |
+   | `NODE_ENV` | `production` |
+
+5. Create the tables once, from your machine, against the production database:
+   `DATABASE_URL=<prod url> npm run db:push --workspace=apps/api`
+6. On Vercel set `API_URL=https://<api>.up.railway.app` and redeploy.
+7. Check: `https://<api>.up.railway.app/api/v1/health` returns `{"success":true,...}`.
+
+**Admin login.** The first login on an empty `admin_users` table creates `admin` with `ADMIN_BOOTSTRAP_PASSWORD` (or `admin` when unset). There's no change-password screen yet. To change a password, or add an admin, run this against the production database:
+`DATABASE_URL=<prod url> npm run admin:set-password --workspace=apps/api -- admin '<new password>'`
+
 ## Limits
 - **One agent replica.** Sessions live in memory, so don't scale Railway past 1.
 - **Railway trial:** $5 of credit for 30 days and a 1 GB memory cap. Each call runs its own Chrome, so plan on about one call at a time. The Hobby plan removes the cap.
