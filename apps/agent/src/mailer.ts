@@ -2,6 +2,7 @@
 // email with an invite.ics attached, sent through Gmail SMTP with an App Password. Off unless SMTP_USER/SMTP_PASS are set.
 import nodemailer from 'nodemailer';
 import { randomUUID } from 'node:crypto';
+import { errInfo, log } from './log.ts';
 
 const USER = process.env.SMTP_USER;
 export const mailEnabled = !!(USER && process.env.SMTP_PASS);
@@ -57,12 +58,23 @@ export async function emailInvite(m: Invite) {
 	if (!mailEnabled) throw new Error('SMTP_USER / SMTP_PASS are not set');
 	transport ??= nodemailer.createTransport({ service: 'gmail', auth: { user: USER, pass: process.env.SMTP_PASS } });
 	const when = m.start.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short', timeZone: process.env.CALENDAR_TIMEZONE || undefined });
-	const info = await transport.sendMail({
-		from: `MetaMate <${USER}>`,
-		to: m.to,
-		subject: m.summary,
-		text: `${m.summary}\nWhen: ${when}\n${m.location ? `Where: ${m.location}\n` : ''}\n${m.description}\n\nThe attached invite.ics adds it to your calendar.`,
-		icalEvent: { filename: 'invite.ics', method: 'REQUEST', content: buildIcs({ ...m, organizer: USER! }) },
-	});
-	return { ok: true, text: `emailed to ${m.to.join(', ')} (${info.messageId})` };
+	const t = Date.now();
+	log('mail', 'mail.send', { from: USER, to: m.to, subject: m.summary, start: m.start.toISOString(), location: m.location });
+	try {
+		const info = await transport.sendMail({
+			from: `MetaMate <${USER}>`,
+			to: m.to,
+			subject: m.summary,
+			text: `${m.summary}\nWhen: ${when}\n${m.location ? `Where: ${m.location}\n` : ''}\n${m.description}\n\nThe attached invite.ics adds it to your calendar.`,
+			icalEvent: { filename: 'invite.ics', method: 'REQUEST', content: buildIcs({ ...m, organizer: USER! }) },
+		});
+		// Gmail can accept the message but reject some recipients: both lists matter when someone "never got it".
+		log('mail', info.rejected.length ? 'mail.sent_partial_failed' : 'mail.sent', { to: m.to, ms: Date.now() - t, messageId: info.messageId, accepted: info.accepted, rejected: info.rejected, response: info.response });
+		return { ok: true, text: `emailed to ${m.to.join(', ')} (${info.messageId})` };
+	} catch (e: any) {
+		// EAUTH = wrong or missing app password. ETIMEDOUT / ECONNECTION = the host blocks outbound SMTP:
+		// Railway does on Free/Trial/Hobby plans (SMTP needs Pro), so there an HTTPS email API is the way out.
+		log('mail', 'mail.send_failed', { to: m.to, ms: Date.now() - t, ...errInfo(e), command: e?.command, responseCode: e?.responseCode, response: e?.response });
+		throw e;
+	}
 }
