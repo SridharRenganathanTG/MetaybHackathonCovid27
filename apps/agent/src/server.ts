@@ -115,6 +115,13 @@ app.post('/sessions', needPasscode, async (req, res) => {
 			return res.status(502).json({ error: (err as Error).message });
 		}
 	}
+	// A page that never opens its voice socket (closed early, crashed) would keep this Chrome forever.
+	setTimeout(() => {
+		if (voiceClients.has(session.id) || sessions.get(session.id) !== session) return;
+		log(session.id, 'session.never_connected', { waitedMs: UNOPENED_MS });
+		sessions.delete(session.id);
+		void session.close().catch((err) => log(session.id, 'session.close_failed', errInfo(err)));
+	}, UNOPENED_MS);
 	res.status(201).json({ sessionId: session.id, model: process.env.LLM_MODEL });
 });
 
@@ -189,6 +196,7 @@ const wss = new WebSocketServer({ noServer: true });
 // A page that closes or reloads without "End call" would leave its Chrome, screencast and LiveKit publisher
 // running forever, slowing every other call. End a session once no page has been connected for this long.
 const ABANDONED_MS = 60_000;
+const UNOPENED_MS = 30_000;
 const voiceClients = new Map<string, { open: number; reap?: NodeJS.Timeout }>();
 server.on('upgrade', (req, socket, head) => {
 	const id = /^\/sessions\/([^/]+)\/voice$/.exec(new URL(req.url ?? '', 'http://x').pathname)?.[1];
