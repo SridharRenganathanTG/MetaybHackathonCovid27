@@ -19,7 +19,14 @@ const loopDelay = monitorEventLoopDelay({ resolution: 10 });
 loopDelay.enable();
 setInterval(() => {
 	const maxMs = Math.round(loopDelay.max / 1e6);
-	if (maxMs > 100) log('server', 'perf.loop_lag', { maxMs, p99Ms: Math.round(loopDelay.percentile(99) / 1e6), meanMs: Math.round(loopDelay.mean / 1e6), sessions: sessions.size });
+	if (maxMs > 100) {
+		const mem = process.memoryUsage(); // MB; rss/external/arrayBuffers climbing with the lag = GC pressure from frames
+		const mb = (n: number) => Math.round(n / 1048576);
+		log('server', 'perf.loop_lag', {
+			maxMs, p99Ms: Math.round(loopDelay.percentile(99) / 1e6), meanMs: Math.round(loopDelay.mean / 1e6), sessions: sessions.size,
+			rssMb: mb(mem.rss), heapMb: mb(mem.heapUsed), externalMb: mb(mem.external), arrayBuffersMb: mb(mem.arrayBuffers),
+		});
+	}
 	loopDelay.reset();
 }, 5000).unref();
 
@@ -196,7 +203,12 @@ server.on('upgrade', (req, socket, head) => {
 		clearTimeout(c.reap);
 		c.open++;
 		// Skip frames while the console is behind (slow link), so the view stays live instead of lagging.
-		const stop = watchScreen(() => session.cdpPort, (data) => ws.readyState === ws.OPEN && ws.bufferedAmount < 1_000_000 && ws.send(JSON.stringify({ type: 'frame', data })));
+		// In a LiveKit call the page shows the video track and only needs these frames until it plays: 1 fps is enough.
+		const stop = watchScreen(
+			() => session.cdpPort,
+			(data) => ws.readyState === ws.OPEN && ws.bufferedAmount < 1_000_000 && ws.send(JSON.stringify({ type: 'frame', data })),
+			session.call ? 1000 : 0,
+		);
 		ws.on('close', () => {
 			stop();
 			if (--c.open) return;
