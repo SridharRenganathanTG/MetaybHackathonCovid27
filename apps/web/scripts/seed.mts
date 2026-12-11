@@ -3,9 +3,10 @@
 import { existsSync } from "node:fs";
 
 for (const f of ["../.env", ".env"]) if (existsSync(f)) process.loadEnvFile(f);
-const [{ db: getDb }, { demos, bookings, demoMessages }, { like }] = await Promise.all([import("../src/lib/server/db/index"), import("../src/lib/server/db/schema"), import("drizzle-orm")]);
+const [{ db: getDb }, { demos, bookings, demoMessages, demoFeedback }, { like }, { goodTags, badTags }] = await Promise.all([import("../src/lib/server/db/index"), import("../src/lib/server/db/schema"), import("drizzle-orm"), import("../src/lib/demo/report")]);
 const db = getDb();
 
+await db.delete(demoFeedback).where(like(demoFeedback.demoId, "seed-%"));
 await db.delete(demoMessages).where(like(demoMessages.demoId, "seed-%"));
 await db.delete(bookings).where(like(bookings.id, "seed-%"));
 await db.delete(demos).where(like(demos.id, "seed-%"));
@@ -72,6 +73,14 @@ const DAY = 86_400_000;
 const demoRows: (typeof demos.$inferInsert)[] = [];
 const messageRows: (typeof demoMessages.$inferInsert)[] = [];
 const bookingRows: (typeof bookings.$inferInsert)[] = [];
+const feedbackRows: (typeof demoFeedback.$inferInsert)[] = [];
+const comments: Record<number, string[]> = {
+  5: ["Honestly better than most live demos I've had.", "Loved that it answered pricing questions straight away.", "Very clear. Sharing this with our ops lead.", "Fast, friendly and it actually clicked through the real product."],
+  4: ["Good walkthrough, would like a deeper look at reports.", "Helpful. The handoff to sales was smooth.", "Nice, a couple of pauses but it got there."],
+  3: ["Decent overview, but I had to repeat one question.", "OK. Wanted more on integrations."],
+  2: ["It missed my question about Tally sync.", "A bit slow to respond at times."],
+  1: ["Audio kept cutting out, couldn't follow."],
+};
 
 // 36 demos over the last 30 days, a bit busier recently.
 for (let i = 0; i < 36; i++) {
@@ -103,6 +112,14 @@ for (let i = 0; i < 36; i++) {
     say("prospect", "Great, that answers it. Can you send this over by email?");
   } else if (rand() < 0.5) say("prospect", "This looks good. What are the next steps?");
   if (rand() < 0.92) say("system", "Call ended", { kind: "session_ended" });
+
+  // ~75% leave a rating, mostly happy: 5/4 common, a few 3s, the odd 1-2.
+  if (rand() < 0.75) {
+    const rating = pick([5, 5, 5, 5, 4, 4, 4, 4, 3, 3, 2, 1]);
+    const pool = rating >= 4 ? goodTags : rating <= 2 ? badTags : [...goodTags, ...badTags];
+    const tags = [...new Set([pick(pool), pick(pool)])].slice(0, 1 + Math.floor(rand() * 2));
+    feedbackRows.push({ demoId: id, rating, tags, comment: rand() < 0.6 ? pick(comments[rating]) : "", at: new Date(t + 60_000) });
+  }
 }
 
 // 14 bookings: some done, most upcoming, at 30-minute slots in IST working hours.
@@ -136,5 +153,6 @@ for (let i = 0; i < 14; i++) {
 await db.insert(demos).values(demoRows);
 await db.insert(demoMessages).values(messageRows);
 await db.insert(bookings).values(bookingRows);
-console.log(`Seeded ${demoRows.length} demos, ${messageRows.length} messages, ${bookingRows.length} bookings.`);
+await db.insert(demoFeedback).values(feedbackRows);
+console.log(`Seeded ${demoRows.length} demos, ${messageRows.length} messages, ${bookingRows.length} bookings, ${feedbackRows.length} ratings.`);
 process.exit(0);
