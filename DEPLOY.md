@@ -43,10 +43,20 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
    | `AGENT_ALLOW_ANY_SITE` | optional, `0` keeps the agent on the demo's own site |
    | `TEAM_INVITE_EMAILS`, `SMTP_USER`, `BREVO_API_KEY` | optional: the agent emails experts the join link when it brings them in. Railway blocks SMTP below the Pro plan, so use a Brevo API key, not `SMTP_PASS`. `SMTP_USER` must be a verified sender in Brevo |
 
+   | `GOOGLE_OAUTH_CREDENTIALS`, `GOOGLE_CALENDAR_TOKENS`, `CALENDAR_ID`, `CALENDAR_TIMEZONE` | optional: calendar booking, see below |
+
    Don't set:
    - `AGENT_PORT`, because `PORT` above already sets the port;
    - `BROWSER_HEADLESS`, because there's no screen in the container;
-   - the Google Calendar variables, because they need a local credentials file, so booking stays off.
+   - `GOOGLE_CALENDAR_MCP_TOKEN_PATH`, because the agent sets it from `GOOGLE_CALENDAR_TOKENS`.
+
+   **Calendar booking.** Railway has no files and can't open a browser, so sign in on your own machine and paste the results in as variables:
+   1. Set up the OAuth client and run `npm run calendar-auth --workspace=apps/agent` locally (see `apps/agent/README.md`). First **publish** the app under Google Auth Platform → Audience: a token from an app still in Testing dies after 7 days.
+   2. Set `GOOGLE_OAUTH_CREDENTIALS` to the **contents** of the downloaded OAuth client JSON (`{"installed":{"client_id":…}}`), not a path.
+   3. Set `GOOGLE_CALENDAR_TOKENS` to the **contents** of the `tokens.json` that `calendar-auth` wrote (its path is in the command's output; usually `~/.config/google-calendar-mcp/tokens.json`).
+   4. Optionally set `CALENDAR_ID` (default `primary`) and `CALENDAR_TIMEZONE` (e.g. `Asia/Kolkata`; the container's own zone is UTC).
+
+   The agent writes both to temporary files when it starts. If booking stops working later, rerun `calendar-auth` and paste the new `tokens.json`.
 
 ## 2. Vercel (web)
 1. Create a project with **Add New → Project**, import this repo, and set **Root Directory** to `apps/web`. Check that **Framework Preset** is **Next.js**. If the root directory is wrong, Vercel builds nothing and every page shows Vercel's own `404 NOT_FOUND`.

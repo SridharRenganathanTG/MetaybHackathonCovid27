@@ -92,6 +92,9 @@ only gets `get-freebusy` and `create-event`. The model never sees those raw tool
    `primary`) and `CALENDAR_TIMEZONE`.
 3. `npm run calendar-auth`: sign in once, in the browser, as the account whose calendar gets the bookings.
 
+On a host with no files (Railway), set `GOOGLE_OAUTH_CREDENTIALS` to the JSON's contents instead of its path, and
+`GOOGLE_CALENDAR_TOKENS` to the contents of the `tokens.json` that step 3 wrote; see `DEPLOY.md`.
+
 **Guard rails** (enforced in code):
 - The invite only goes to an email the prospect gave themselves, typed or spoken ("jane at acme dot com"),
   so a web page or a jailbroken model can't send one to someone else (`meeting_email_unheard`).
