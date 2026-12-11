@@ -51,6 +51,13 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
       "",
       "Next steps:",
       ...r.nextSteps.map((s) => `• ${s}`),
+      ...(report!.feedback
+        ? [
+            "",
+            `Prospect feedback: ${report!.feedback.rating}/5${report!.feedback.tags.length ? ` (${report!.feedback.tags.join(", ")})` : ""}`,
+            ...(report!.feedback.comment ? [`“${report!.feedback.comment}”`] : []),
+          ]
+        : []),
     ].join("\n");
     void navigator.clipboard?.writeText(text);
     setCopied(true);
@@ -188,6 +195,14 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
         </div>
 
         <div className="flex flex-col gap-6">
+          <Section title="Their feedback">
+            {report.feedback ? (
+              <FeedbackCard feedback={report.feedback} />
+            ) : (
+              <p className="text-sm text-muted">They skipped the feedback after the call.</p>
+            )}
+          </Section>
+
           <Section title="Next steps">
             <ul className="flex flex-col gap-2.5">
               {r.nextSteps.map((s) => (
@@ -249,8 +264,45 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
       </div>
 
       <p className="mt-10 text-center text-xs text-subtle">
-        Interest is worked out from the call: questions asked, time spent, buying signals and handoffs.
+        Interest is worked out from the call: questions asked, time spent, buying signals, handoffs and their rating.
       </p>
+    </div>
+  );
+}
+
+/** The prospect's rating from the end-of-call popup. */
+function FeedbackCard({ feedback }: { feedback: NonNullable<CallReport["feedback"]> }) {
+  const tone = feedback.rating >= 4 ? "text-success" : feedback.rating <= 2 ? "text-danger" : "text-warning";
+  return (
+    <div>
+      <div className="flex items-center gap-3">
+        <span className={cn("text-3xl font-semibold", tone)}>{feedback.rating}</span>
+        <span>
+          <span className="flex gap-0.5" aria-label={`${feedback.rating} out of 5`}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <svg key={n} viewBox="0 0 24 24" className="size-4" aria-hidden="true">
+                <path
+                  d="M12 3.2l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 16.6l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"
+                  fill={n <= feedback.rating ? "#5a6cf2" : "#dfe3ef"}
+                />
+              </svg>
+            ))}
+          </span>
+          <span className="text-xs text-subtle">out of 5</span>
+        </span>
+      </div>
+      {feedback.tags.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {feedback.tags.map((t) => (
+            <Badge key={t} tone="brand">
+              {t}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {feedback.comment && (
+        <p className="mt-3 rounded-xl bg-surface px-3 py-2.5 text-sm text-fg">&ldquo;{feedback.comment}&rdquo;</p>
+      )}
     </div>
   );
 }

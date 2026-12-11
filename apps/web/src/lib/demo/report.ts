@@ -12,6 +12,8 @@ export type CallReport = {
   shown: string[];
   /** Who asked for the demo, if they filled in the start form. */
   prospect?: { name: string; email: string; company: string };
+  /** What the prospect said in the feedback popup after the call. */
+  feedback?: Feedback;
   handoff?: {
     department: Department;
     question: string;
@@ -21,7 +23,29 @@ export type CallReport = {
   };
 };
 
+export type Feedback = {
+  /** 1 to 5 */
+  rating: number;
+  /** Quick picks, e.g. "Answered my questions" */
+  tags: string[];
+  comment: string;
+  at: number;
+};
+
+export const goodTags = ["Clear walkthrough", "Answered my questions", "Talking to a person helped", "Easy to follow"];
+export const badTags = ["Too slow", "Missed my question", "Hard to hear", "Wanted more detail"];
+
 const key = (sessionId: string) => `metamate:report:${sessionId}`;
+const feedbackKey = (sessionId: string) => `metamate:feedback:${sessionId}`;
+
+/** Kept next to the report, so it shows up in the report even if it was sent before the report was saved. */
+export function saveFeedback(sessionId: string, feedback: Feedback) {
+  try {
+    localStorage.setItem(feedbackKey(sessionId), JSON.stringify(feedback));
+  } catch {
+    // Storage blocked: nothing else to do.
+  }
+}
 
 /** Saved in this browser (localStorage), so the report opens straight after the call, in any tab. */
 export function saveReport(report: CallReport) {
@@ -35,7 +59,10 @@ export function saveReport(report: CallReport) {
 export function loadReport(sessionId: string): CallReport | null {
   try {
     const raw = localStorage.getItem(key(sessionId));
-    return raw ? (JSON.parse(raw) as CallReport) : null;
+    if (!raw) return null;
+    const report = JSON.parse(raw) as CallReport;
+    const fb = localStorage.getItem(feedbackKey(sessionId));
+    return fb ? { ...report, feedback: JSON.parse(fb) as Feedback } : report;
   } catch {
     return null;
   }
@@ -77,7 +104,10 @@ export function analyze(r: CallReport): ReportInsights {
   if (r.handoff) score += 12; // wanted a person
   if (r.handoff?.joinedAt) score += 6;
   if (/\b(pric|cost|quote|enterprise|trial|contract)/i.test(said)) score += 10; // buying signals
-  score = Math.min(98, score);
+  // What they told us afterwards
+  const fb = r.feedback;
+  if (fb) score += fb.rating >= 4 ? 6 : fb.rating <= 2 ? -10 : 0;
+  score = Math.max(5, Math.min(98, score));
   const label = score >= 75 ? "Hot" : score >= 50 ? "Warm" : "Cool";
 
   const pages = [...new Set(r.shown)].slice(0, 4);
@@ -93,7 +123,10 @@ export function analyze(r: CallReport): ReportInsights {
       ? r.handoff.joinedAt
         ? `${r.handoff.name ?? "A teammate"} from ${dept} joined the call to answer “${r.handoff.question}”.`
         : `They asked for someone from ${dept}, but no one joined before the call ended.`
-      : "No handoff was needed.");
+      : "No handoff was needed.") +
+    (fb
+      ? ` Afterwards they rated the demo ${fb.rating} out of 5${fb.tags.length ? ` (${listJoin(fb.tags.map((t) => t.toLowerCase()))})` : ""}.`
+      : "");
 
   const nextSteps: string[] = [];
   if (r.handoff) {
@@ -103,6 +136,11 @@ export function analyze(r: CallReport): ReportInsights {
         : `Call back today: they wanted ${dept} and nobody joined`,
     );
   }
+  if (fb && fb.rating <= 2)
+    nextSteps.push(
+      `Reach out personally: they rated the demo ${fb.rating}/5${fb.comment ? ` and said “${fb.comment}”` : ""}`,
+    );
+  if (fb?.tags.includes("Missed my question")) nextSteps.push("Check the transcript for the question MetaMate missed");
   if (topics.some((t) => t.name === "Pricing")) nextSteps.push("Send a tailored quote and plan comparison");
   if (topics.some((t) => t.name === "Integrations"))
     nextSteps.push("Share the integration guide and book a technical call");
@@ -150,8 +188,19 @@ export function sampleReport(sessionId: string): CallReport {
       line("prospect", "You", "What would enterprise pricing be for 200 stores?", 6),
       line("system", "", "Bringing in sales", 6.1),
       line("system", "", "Vinayaka (Sales) joined", 6.5),
-      line("human", "Vinayaka", "For a chain that size we'd look at Enterprise. I'll send you a tailored quote today.", 7),
+      line(
+        "human",
+        "Vinayaka",
+        "For a chain that size we'd look at Enterprise. I'll send you a tailored quote today.",
+        7,
+      ),
     ],
+    feedback: {
+      rating: 5,
+      tags: ["Answered my questions", "Talking to a person helped"],
+      comment: "Loved that someone from sales joined right away.",
+      at: t + 8 * 60000 + 50000,
+    },
     handoff: {
       department: "sales",
       question: "What would enterprise pricing be for 200 stores?",

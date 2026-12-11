@@ -15,6 +15,7 @@ export function Participants({
   handoff,
   expertVideo,
   expertSpeaking,
+  expertPresenting,
   camOn,
   onToggleMic,
   onToggleCamera,
@@ -31,6 +32,8 @@ export function Participants({
   handoff: Handoff | null;
   expertVideo: MediaStream | null;
   expertSpeaking: boolean;
+  /** The expert is sharing their own screen */
+  expertPresenting?: boolean;
 }) {
   const count = handoff?.status === "joined" ? 3 : 2;
   return (
@@ -81,7 +84,7 @@ export function Participants({
         {handoff && (
           <Person
             name={handoff.status === "joined" ? (handoff.name ?? "Teammate") : "Joining…"}
-            role={`${handoff.role ?? departmentLabel[handoff.department]}${handoff.status === "joined" ? (expertSpeaking ? " · Speaking" : " · In call") : ""}`}
+            role={`${handoff.role ?? departmentLabel[handoff.department]}${handoff.status === "joined" ? (expertPresenting ? " · Presenting" : expertSpeaking ? " · Speaking" : " · In call") : ""}`}
             active={expertSpeaking}
             tone="human"
             video={handoff.status === "joined" ? expertVideo : null}

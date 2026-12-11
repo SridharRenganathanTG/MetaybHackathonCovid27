@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
-import { Button, ButtonLink } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { lastProspect } from "@/lib/demo/prospect";
+import { roster } from "@/lib/demo/scheduling";
 import { departmentLabel, departments, type Department } from "@/lib/demo/types";
 
 type Slot = { start: number; status: "free" | "booked" | "busy"; free: string[] | null; taken: number };
@@ -73,69 +73,158 @@ export function ScheduleForm() {
   }
 
   const input =
-    "mt-1 h-11 w-full rounded-xl border border-line-strong bg-canvas px-3 text-fg placeholder:text-subtle focus:border-brand focus:outline-none";
+    "mt-1.5 h-12 w-full rounded-xl border border-line-strong bg-canvas px-4 text-fg placeholder:text-subtle focus:border-brand focus:ring-4 focus:ring-brand/10 focus:outline-none";
+  const team = roster.filter((t) => t.department === department);
+  const when = chosen
+    ? `${new Date(chosen.start).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })} at ${new Date(chosen.start).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }).toUpperCase()} (IST)`
+    : "pick a time";
 
   return (
-    <div className="mx-auto max-w-3xl px-6 py-8">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto max-w-4xl px-6 py-8 sm:py-10">
+      <header className="flex items-center justify-between gap-3">
         <Logo />
-        <div className="flex gap-2">
-          <ButtonLink href="/demo/scheduled" variant="secondary">
+        <nav className="flex items-center gap-2">
+          <ButtonLink
+            href="/demo/scheduled"
+            variant="secondary"
+            className="rounded-xl border-brand/20 bg-[linear-gradient(135deg,rgb(30_196_242/0.08),rgb(166_62_224/0.08))] font-medium"
+          >
             Scheduled demos
           </ButtonLink>
-          <ButtonLink href="/demo/new" variant="ghost">
-            Start now instead
-          </ButtonLink>
-        </div>
-      </div>
-      <h1 className="mt-8 text-3xl font-semibold tracking-tight">Book a demo with a specialist</h1>
-      <p className="mt-1 text-muted">
+          <span className="hidden sm:block">
+            <ButtonLink href="/demo/new" variant="ghost">
+              Start now instead
+            </ButtonLink>
+          </span>
+        </nav>
+      </header>
+
+      <h1 className="mt-10 text-4xl leading-tight font-semibold tracking-tight sm:text-5xl">
+        Book a demo with a specialist
+      </h1>
+      <p className="mt-3 max-w-[64ch] text-lg leading-8 text-muted">
         Pick a time when someone from our team is free. MetaMate runs the walkthrough and they join the same call.
       </p>
 
-      <form onSubmit={book} className="mt-6 flex flex-col gap-5">
-        {mode === "assisted" && (
-          <label>
-            <span className="text-xs text-subtle">Who should join?</span>
-            <select value={department} onChange={(e) => setDepartment(e.target.value as Department)} className={input}>
+      <form onSubmit={book} className="mt-8 flex flex-col gap-6">
+        {/* Who should join: the field opens the full list; the chips switch teams directly */}
+        <div>
+          <span className="text-sm font-medium text-muted">Who should join?</span>
+          <div className="relative mt-2 flex h-14 items-center gap-3 rounded-2xl border border-line-strong bg-canvas/90 pr-4 pl-5 shadow-sm focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10">
+            <select
+              value={department}
+              onChange={(e) => setDepartment(e.target.value as Department)}
+              aria-label="Who should join?"
+              className="absolute inset-0 cursor-pointer appearance-none opacity-0"
+            >
               {departments.map((d) => (
                 <option key={d} value={d}>
                   {departmentLabel[d]}
                 </option>
               ))}
             </select>
-          </label>
-        )}
+            <span className="pointer-events-none flex-1 text-lg font-medium">{departmentLabel[department]}</span>
+            <span className="pointer-events-none hidden -space-x-2 sm:flex">
+              {team.map((t, i) => (
+                <span
+                  key={t.id}
+                  title={t.name}
+                  className="flex size-8 items-center justify-center rounded-full text-[11px] font-semibold text-white ring-2 ring-canvas"
+                  style={{ background: ["#5a6cf2", "#a63ee0", "#1ec4f2", "#7c3aed"][i % 4] }}
+                >
+                  {t.name.slice(0, 2).toUpperCase()}
+                </span>
+              ))}
+            </span>
+            <span className="relative hidden gap-1.5 md:flex">
+              {departments.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDepartment(d)}
+                  className={cn(
+                    "cursor-pointer rounded-full px-3 py-1 text-sm transition",
+                    d === department
+                      ? "bg-brand-soft font-medium text-brand-light"
+                      : "bg-surface text-muted hover:text-fg",
+                  )}
+                >
+                  {departmentLabel[d]}
+                </button>
+              ))}
+            </span>
+            <svg
+              viewBox="0 0 24 24"
+              className="pointer-events-none size-5 text-muted"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </div>
+        </div>
 
         {/* When */}
-        <Card className="p-5">
-          <div className="text-sm font-semibold">Pick a time (India time, 30 min)</div>
+        <section className="rounded-[28px] border border-transparent bg-[linear-gradient(135deg,rgb(255_255_255/0.95),rgb(246_243_255/0.95))_padding-box,linear-gradient(135deg,rgb(30_196_242/0.55),rgb(166_62_224/0.5))_border-box] p-5 shadow-panel sm:p-7">
+          <h2 className="flex items-center gap-2.5 text-lg font-semibold">
+            <svg
+              viewBox="0 0 24 24"
+              className="size-5 text-muted"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            Pick a time (India time, 30 min)
+          </h2>
           {slots === null ? (
-            <div className="mt-3 grid grid-cols-4 gap-2">
-              {Array.from({ length: 8 }, (_, i) => (
-                <div key={i} className="h-9 animate-pulse rounded-lg bg-surface-3" />
+            <div className="mt-5 grid grid-cols-3 gap-3 sm:grid-cols-5">
+              {Array.from({ length: 10 }, (_, i) => (
+                <div key={i} className="h-12 animate-pulse rounded-xl bg-surface-3" />
               ))}
             </div>
           ) : days.length === 0 ? (
-            <p className="mt-3 text-sm text-muted">No free times this week. Try another team, or just MetaMate.</p>
+            <p className="mt-4 text-muted">No free times this week. Try another team, or start with MetaMate now.</p>
           ) : (
             <>
-              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+              <div className="-mx-1 mt-5 flex gap-2.5 overflow-x-auto px-1 pt-1.5 pb-2">
                 {days.map(([d]) => (
                   <button
                     key={d}
                     type="button"
                     onClick={() => setDay(d)}
                     className={cn(
-                      "shrink-0 cursor-pointer rounded-lg border px-3 py-1.5 text-sm",
-                      d === shownDay ? "border-brand bg-brand-soft text-brand-light" : "border-line text-muted",
+                      "relative shrink-0 cursor-pointer rounded-xl border px-4 py-2.5 text-base transition",
+                      d === shownDay
+                        ? "border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#1ec4f2,#a63ee0)_border-box] font-medium text-brand-light shadow-[0_6px_18px_-8px_rgb(90_108_242/0.6)]"
+                        : "border-line bg-canvas text-fg hover:border-brand/50",
                     )}
+                    style={
+                      d === shownDay
+                        ? {
+                            border: "2px solid transparent",
+                            background:
+                              "linear-gradient(#fff,#fff) padding-box, linear-gradient(135deg,#1ec4f2,#a63ee0) border-box",
+                          }
+                        : undefined
+                    }
                   >
                     {d}
+                    {d === shownDay && (
+                      <span className="absolute -top-1 -right-1 size-2.5 rounded-full bg-brand ring-2 ring-canvas" />
+                    )}
                   </button>
                 ))}
               </div>
-              <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+              <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5">
                 {days
                   .find(([d]) => d === shownDay)?.[1]
                   .map((s) => (
@@ -154,58 +243,52 @@ export function ScheduleForm() {
                               : undefined
                       }
                       className={cn(
-                        "flex cursor-pointer flex-col items-center rounded-lg border py-1.5 text-sm transition disabled:cursor-not-allowed",
+                        "flex min-h-12 cursor-pointer flex-col items-center justify-center rounded-xl border py-2 text-base transition disabled:cursor-not-allowed",
                         s.start === start
-                          ? "bg-brand-gradient border-transparent text-white"
+                          ? "border-purple bg-purple/10 font-medium text-[#7c3aed] ring-4 ring-purple/10"
                           : s.status === "booked"
-                            ? "border-human/30 bg-human-soft text-human"
+                            ? "border-dashed border-line-strong bg-surface text-subtle"
                             : s.status === "busy"
-                              ? "border-line bg-surface-2 text-subtle line-through"
-                              : "border-line bg-canvas hover:border-brand",
+                              ? "border-danger/25 bg-danger/5 text-danger/60 line-through"
+                              : "border-line bg-canvas hover:border-purple/50 hover:shadow-sm",
                       )}
                     >
                       {new Date(s.start).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
-                      {s.status === "booked" && <span className="text-[10px] leading-3 no-underline">Booked</span>}
+                      {s.status === "booked" && <span className="text-[10px] leading-3">Booked</span>}
                       {s.status === "free" && s.taken > 0 && (
-                        <span
-                          className={cn("text-[10px] leading-3", s.start === start ? "text-white/80" : "text-human")}
-                        >
+                        <span className="text-[10px] leading-3 text-subtle">
                           {s.taken} booked · {s.free?.length ?? 0} free
                         </span>
                       )}
                     </button>
                   ))}
               </div>
-              <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted">
-                <span className="flex items-center gap-1.5">
-                  <span className="size-3 rounded border border-line bg-canvas" /> Available
+              <div className="mt-5 flex flex-wrap gap-5 text-sm text-muted">
+                <span className="flex items-center gap-2">
+                  <span className="size-4 rounded-full border-2 border-purple/60 bg-purple/10" /> Available
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="size-3 rounded border border-human/30 bg-human-soft" /> Booked
+                <span className="flex items-center gap-2">
+                  <span className="size-4 rounded-full border-2 border-dashed border-line-strong bg-surface" /> Booked
                 </span>
-                {mode === "assisted" && (
-                  <span className="flex items-center gap-1.5">
-                    <span className="size-3 rounded border border-line bg-surface-2" /> Team busy
-                  </span>
-                )}
+                <span className="flex items-center gap-2">
+                  <span className="size-4 rounded-full border-2 border-danger/40 bg-danger/5" /> Team busy
+                </span>
               </div>
-              {mode === "assisted" && (
-                <p className="mt-3 text-xs text-subtle">
-                  {chosen?.free
-                    ? `Free at that time: ${chosen.free.join(", ")}. We'll assign one of them.`
-                    : `Pick a time when someone from ${departmentLabel[department]} is free (simulated team calendars).`}
-                </p>
-              )}
+              <p className="mt-4 text-sm text-subtle">
+                {chosen?.free
+                  ? `Free at that time: ${chosen.free.join(", ")}. We'll assign one of them.`
+                  : `Pick a time when someone from ${departmentLabel[department]} is free (simulated team calendars).`}
+              </p>
             </>
           )}
-        </Card>
+        </section>
 
-        {/* Who */}
-        {known && (
-          <Card className="flex items-center justify-between gap-3 p-4">
+        {/* Who is booking */}
+        {known ? (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-canvas/90 px-5 py-4">
             <div className="min-w-0 text-sm">
               <div className="font-medium text-fg">
-                Booking for {form.name}
+                {form.name}
                 {form.company ? `, ${form.company}` : ""}
               </div>
               <div className="truncate text-muted">
@@ -220,64 +303,99 @@ export function ScheduleForm() {
             >
               Change
             </button>
-          </Card>
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label>
+              <span className="text-sm font-medium">Your name</span>
+              <input
+                required
+                value={form.name}
+                placeholder="e.g. Arun Kumar"
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className={input}
+              />
+            </label>
+            <label>
+              <span className="text-sm font-medium">Work email</span>
+              <input
+                required
+                type="email"
+                value={form.email}
+                placeholder="e.g. arun@company.com"
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                className={input}
+              />
+            </label>
+            <label>
+              <span className="text-sm font-medium">Company</span>
+              <input
+                value={form.company}
+                placeholder="e.g. Kaveri Retail"
+                onChange={(e) => setForm({ ...form, company: e.target.value })}
+                className={input}
+              />
+            </label>
+            <label>
+              <span className="text-sm font-medium">Product website</span>
+              <input
+                value={form.productUrl}
+                placeholder="https://your-product.com"
+                onChange={(e) => setForm({ ...form, productUrl: e.target.value })}
+                className={input}
+              />
+            </label>
+          </div>
         )}
-        <div className="grid gap-4 sm:grid-cols-2">
-          {!known && (
-            <>
-              <label>
-                <span className="text-xs text-subtle">Your name</span>
-                <input
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className={input}
-                />
-              </label>
-              <label>
-                <span className="text-xs text-subtle">Work email</span>
-                <input
-                  required
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className={input}
-                />
-              </label>
-              <label>
-                <span className="text-xs text-subtle">Company</span>
-                <input
-                  value={form.company}
-                  onChange={(e) => setForm({ ...form, company: e.target.value })}
-                  className={input}
-                />
-              </label>
-              <label>
-                <span className="text-xs text-subtle">Product website</span>
-                <input
-                  value={form.productUrl}
-                  placeholder="https://your-product.com"
-                  onChange={(e) => setForm({ ...form, productUrl: e.target.value })}
-                  className={input}
-                />
-              </label>
-            </>
-          )}
-          <label className="sm:col-span-2">
-            <span className="text-xs text-subtle">What do you most want to see? (optional)</span>
-            <input
-              value={form.goal}
-              placeholder="e.g. Enterprise pricing for 200 stores"
-              onChange={(e) => setForm({ ...form, goal: e.target.value })}
-              className={input}
-            />
-          </label>
-        </div>
+        <label>
+          <span className="text-sm font-medium">What do you most want to see? (optional)</span>
+          <input
+            value={form.goal}
+            placeholder="e.g. Enterprise pricing for 200 stores"
+            onChange={(e) => setForm({ ...form, goal: e.target.value })}
+            className={input}
+          />
+        </label>
 
         {error && <p className="text-sm text-danger">{error}</p>}
-        <Button type="submit" size="lg" className="h-12 self-start px-8" disabled={busy || !start}>
-          {busy ? "Booking…" : "Book the demo"}
-        </Button>
+
+        <div className="mt-2 grid items-start gap-6 md:grid-cols-[1fr_20rem]">
+          <div>
+            <button
+              type="submit"
+              disabled={busy || !start}
+              className="flex h-14 cursor-pointer items-center gap-2.5 rounded-2xl bg-[linear-gradient(90deg,#1ec4f2,#5a6cf2_55%,#a63ee0)] px-8 text-lg font-semibold text-white shadow-[0_14px_30px_-12px_rgb(90_108_242/0.75)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy ? "Booking…" : "Confirm booking"}
+              <svg
+                viewBox="0 0 24 24"
+                className="size-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </button>
+            <p className="mt-4 text-[15px] leading-7 text-muted">
+              <span className="font-semibold text-fg">Booking for: </span>
+              {form.name ? form.name : "You"} and a {departmentLabel[department]} specialist
+              <span className="mx-2 text-subtle">•</span>30 mins<span className="mx-2 text-subtle">•</span>
+              {when}
+            </p>
+          </div>
+          <aside className="rounded-2xl border border-line bg-canvas/80 p-5 backdrop-blur">
+            <h3 className="font-semibold">How it works</h3>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-[15px] text-muted marker:text-subtle">
+              <li>MetaMate starts the walkthrough.</li>
+              <li>Your specialist joins the same call.</li>
+              <li>Ask anything, live.</li>
+            </ol>
+          </aside>
+        </div>
       </form>
     </div>
   );

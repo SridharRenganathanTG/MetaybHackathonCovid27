@@ -67,6 +67,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const reportSaved = useRef(false);
   // Set while a teammate shares their own screen (it replaces MetaMate's browser on the stage)
   const [screenBy, setScreenBy] = useState<string | null>(null);
+  const screenByRef = useRef<string | null>(null);
   // Who asked for the demo (from the "Start a demo" popup), for the start screen, the brief and the report
   const [prospect, setProspect] = useState<Prospect | null>(null);
   const prospectRef = useRef<Prospect | null>(null);
@@ -217,6 +218,13 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         case "screen.video":
           setVideo(e.stream);
           setScreenBy(e.by ?? null);
+          // Note it in the activity feed when a specialist starts or stops presenting.
+          if ((e.by ?? null) !== screenByRef.current) {
+            if (e.by) addLine("system", "", `${e.by} is sharing their screen. MetaMate is listening quietly.`);
+            else if (screenByRef.current)
+              addLine("system", "", `${screenByRef.current} stopped sharing. Back to MetaMate's walkthrough.`);
+            screenByRef.current = e.by ?? null;
+          }
           if (e.stream) setReady(true);
           break;
         case "prospect.hearing":
@@ -363,9 +371,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     voiceOnRef.current = voiceOn;
-    agentRef.current?.setMuted?.(!voiceOn);
+    // MetaMate also goes quiet while a specialist presents their own screen, so it doesn't talk over them.
+    agentRef.current?.setMuted?.(!voiceOn || screenBy !== null);
     if (!voiceOn) stopSpeaking();
-  }, [voiceOn, stopSpeaking]);
+  }, [voiceOn, screenBy, stopSpeaking]);
 
   // Call timer
   useEffect(() => {
@@ -634,6 +643,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             handoff={handoff}
             expertVideo={expertVideo}
             expertSpeaking={expertSpeaking}
+            expertPresenting={screenBy !== null}
             camOn={camOn}
             onToggleMic={toggleMainMic}
             onToggleCamera={() => void toggleCamera()}
@@ -657,7 +667,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         </aside>
       </main>
 
-      {ended && <EndedOverlay sessionId={sessionId} lines={lines.length} />}
+      {ended && <EndedOverlay sessionId={sessionId} lines={lines.length} product={productName} />}
     </div>
   );
 }
@@ -861,23 +871,167 @@ function IconButton({
   );
 }
 
-function EndedOverlay({ sessionId, lines }: { sessionId: string; lines: number }) {
+/** After the call: a quick rating for the prospect, then the way to the report. The answers land in the report. */
+function EndedOverlay({ sessionId, lines, product }: { sessionId: string; lines: number; product: string }) {
+  const [rating, setRating] = useState(0);
+  const [hover, setHover] = useState(0);
+  const [tags, setTags] = useState<string[]>([]);
+  const [comment, setComment] = useState("");
+  const [done, setDone] = useState<"sent" | "skipped" | null>(null);
+  const shown = hover || rating;
+  const options =
+    rating === 0
+      ? []
+      : rating >= 4
+        ? goodTags
+        : rating <= 2
+          ? badTags
+          : [...goodTags.slice(0, 2), ...badTags.slice(0, 2)];
+  const words = ["", "Poor", "Not great", "Okay", "Good", "Excellent"];
+
+  function send() {
+    saveFeedback(sessionId, {
+      rating,
+      tags: tags.filter((t) => options.includes(t)),
+      comment: comment.trim(),
+      at: Date.now(),
+    });
+    setDone("sent");
+  }
+
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-canvas/80 p-6 backdrop-blur-sm">
-      <Card className="w-full max-w-sm p-6 text-center shadow-panel">
-        <div className="bg-brand-gradient mx-auto size-12 rounded-full shadow-glow" />
-        <h2 className="mt-4 text-xl font-semibold">Thanks for joining</h2>
-        <p className="mt-2 text-sm text-muted">
-          MetaMate is putting together the report for this call
-          {lines > 0 ? ` (${lines} moments captured)` : ""}.
-        </p>
-        <div className="mt-6 flex flex-col gap-2">
-          <ButtonLink href={`/analytics/${sessionId}`}>View report</ButtonLink>
-          <ButtonLink href="/" variant="ghost">
-            Back to home
-          </ButtonLink>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[rgb(40_44_70/0.28)] p-6 backdrop-blur-md">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mm-feedback-title"
+        className="mm-dialog w-full max-w-md rounded-[32px] border border-transparent bg-[linear-gradient(rgb(255_255_255/0.6),rgb(255_255_255/0.6))_padding-box,linear-gradient(135deg,rgb(30_196_242/0.45),rgb(255_255_255/0.7)_45%,rgb(166_62_224/0.45))_border-box] p-2 shadow-[0_40px_90px_-30px_rgb(20_20_60/0.45)]"
+        style={{ animation: "mm-dialog-in 0.35s cubic-bezier(0.22, 1, 0.36, 1)" }}
+      >
+        <div className="rounded-[26px] bg-canvas px-7 pt-8 pb-7 text-center">
+          {done ? (
+            <>
+              <span className="bg-brand-gradient mx-auto flex size-14 items-center justify-center rounded-full text-white shadow-glow">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-7"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </svg>
+              </span>
+              <h2 id="mm-feedback-title" className="font-display mt-5 text-2xl font-semibold">
+                {done === "sent" ? "Thanks for the feedback" : "Thanks for joining"}
+              </h2>
+              <p className="mt-2 text-muted">
+                MetaMate is putting together the report for this call{lines > 0 ? ` (${lines} moments captured)` : ""}.
+              </p>
+              <div className="mt-7 flex flex-col gap-2">
+                <ButtonLink href={`/analytics/${sessionId}`} className="h-12">
+                  View report
+                </ButtonLink>
+                <ButtonLink href="/" variant="ghost">
+                  Back to home
+                </ButtonLink>
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 id="mm-feedback-title" className="font-display text-2xl font-semibold">
+                How was your {product} demo?
+              </h2>
+              <p className="mt-2 text-muted">Your answer goes straight to the team that ran it.</p>
+
+              <div className="mt-6 flex justify-center gap-1.5" onMouseLeave={() => setHover(0)}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setRating(n)}
+                    onMouseEnter={() => setHover(n)}
+                    aria-label={`${n} out of 5: ${words[n]}`}
+                    aria-pressed={rating === n}
+                    className="cursor-pointer rounded-full p-1 transition hover:scale-110 focus-visible:outline-2 focus-visible:outline-brand"
+                  >
+                    <svg viewBox="0 0 24 24" className="size-10" aria-hidden="true">
+                      <defs>
+                        <linearGradient id={`mm-star-${n}`} x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0" stopColor="#1ec4f2" />
+                          <stop offset="0.5" stopColor="#5a6cf2" />
+                          <stop offset="1" stopColor="#a63ee0" />
+                        </linearGradient>
+                      </defs>
+                      <path
+                        d="M12 3.2l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 16.6l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"
+                        fill={n <= shown ? `url(#mm-star-${n})` : "none"}
+                        stroke={n <= shown ? "none" : "#c5cbe0"}
+                        strokeWidth="1.5"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 h-5 text-sm font-medium text-brand-light">{words[shown]}</p>
+
+              {options.length > 0 && (
+                <>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    {options.map((t) => {
+                      const on = tags.includes(t);
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setTags((x) => (on ? x.filter((y) => y !== t) : [...x, t]))}
+                          className={cn(
+                            "cursor-pointer rounded-full border px-3.5 py-1.5 text-sm transition",
+                            on
+                              ? "border-purple/50 bg-purple/10 font-medium text-[#7c3aed]"
+                              : "border-line bg-canvas text-muted hover:border-purple/40 hover:text-fg",
+                          )}
+                        >
+                          {t}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <textarea
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    maxLength={300}
+                    rows={2}
+                    placeholder="Anything else? (optional)"
+                    className="mt-4 w-full resize-none rounded-xl border border-line-strong bg-canvas px-4 py-3 text-left text-fg placeholder:text-subtle focus:border-brand focus:ring-4 focus:ring-brand/10 focus:outline-none"
+                  />
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={send}
+                disabled={rating === 0}
+                className="mt-6 flex h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-[linear-gradient(90deg,#1ec4f2,#5a6cf2_55%,#a63ee0)] font-semibold text-white shadow-[0_12px_28px_-10px_rgb(90_108_242/0.7)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Send feedback
+              </button>
+              <button
+                type="button"
+                onClick={() => setDone("skipped")}
+                className="mt-3 cursor-pointer text-sm text-muted hover:text-fg"
+              >
+                Skip
+              </button>
+            </>
+          )}
         </div>
-      </Card>
+      </div>
     </div>
   );
 }
