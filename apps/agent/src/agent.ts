@@ -605,8 +605,14 @@ export class DemoSession {
 		res.actions.push({ type: 'escalate_to_human', args, ok: true });
 		log(this.id, 'tool.escalate', { ...parsed.data, joinLink: this.joinLink });
 		emit({ type: 'escalate', ...parsed.data, joinLink: this.joinLink });
+		// Say why nobody gets an invite: a silent skip here is what makes "the sales person never came" hard to debug.
+		const skip = !this.joinLink ? 'no join link: the session was started without a LiveKit room'
+			: !TEAM_EMAILS.length ? 'TEAM_INVITE_EMAILS is empty'
+			: !bookingEnabled ? 'neither Google Calendar (GOOGLE_OAUTH_CREDENTIALS) nor email (SMTP_USER + SMTP_PASS) is set up'
+			: undefined;
+		if (skip) log(this.id, 'tool.team_invite_skipped', { reason: skip, department: parsed.data.department });
 		// Not awaited: the prospect shouldn't wait on Google.
-		if (this.joinLink && TEAM_EMAILS.length) void this.inviteTeamToCall(this.joinLink, parsed.data);
+		else void this.inviteTeamToCall(this.joinLink!, parsed.data);
 		return { ok: true, content: `Done: a ${parsed.data.department} colleague has been paged. Now tell the prospect, in plain text, that a colleague is joining.` };
 	}
 
@@ -620,21 +626,27 @@ export class DemoSession {
 			start,
 			end: new Date(start.getTime() + 30 * 60_000),
 		};
+		log(this.id, 'tool.team_invite_start', { to: TEAM_EMAILS, joinLink, department: d.department, calendar: calendarEnabled, email: mailEnabled });
 		if (calendarEnabled) {
+			const t = Date.now();
 			try {
 				const out = await inviteTeam(invite);
-				log(this.id, out.ok ? 'tool.team_invite' : 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'calendar', result: out.text.slice(0, 500) });
+				log(this.id, out.ok ? 'tool.team_invite' : 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'calendar', ms: Date.now() - t, result: out.text.slice(0, 500) });
 				if (out.ok) return;
 			} catch (e) {
-				log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'calendar', ...errInfo(e) });
+				log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'calendar', ms: Date.now() - t, ...errInfo(e) });
 			}
 		}
-		if (!mailEnabled) return;
+		if (!mailEnabled) {
+			log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, reason: 'Google Calendar failed and the email fallback (SMTP_USER + SMTP_PASS) is not set up' });
+			return;
+		}
+		const t = Date.now();
 		try {
 			const out = await emailInvite({ to: TEAM_EMAILS, ...invite });
-			log(this.id, 'tool.team_invite', { to: TEAM_EMAILS, via: 'email', result: out.text });
+			log(this.id, 'tool.team_invite', { to: TEAM_EMAILS, via: 'email', ms: Date.now() - t, result: out.text });
 		} catch (e) {
-			log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'email', ...errInfo(e) });
+			log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'email', ms: Date.now() - t, ...errInfo(e) });
 		}
 	}
 
@@ -645,13 +657,17 @@ export class DemoSession {
 			return { ok: false, content: `Error: ${parsed.error.message}` };
 		}
 		const unknown = mailEnabled ? NO_AVAILABILITY : CALENDAR_DOWN;
-		if (!calendarEnabled) return { ok: false, content: unknown };
+		if (!calendarEnabled) {
+			log(this.id, 'tool.availability_skipped', { args, reason: 'Google Calendar is not set up (GOOGLE_OAUTH_CREDENTIALS)', fallback: mailEnabled ? 'email' : 'none' });
+			return { ok: false, content: unknown };
+		}
+		const t = Date.now();
 		try {
 			const out = await freeBusy(parsed.data.from, parsed.data.to);
-			log(this.id, out.ok ? 'tool.availability' : 'tool.availability_failed', { args, result: out.text.slice(0, 500) });
+			log(this.id, out.ok ? 'tool.availability' : 'tool.availability_failed', { args, ms: Date.now() - t, result: out.text.slice(0, 500) });
 			return out.ok ? { ok: true, content: out.text.slice(0, 4000) } : { ok: false, content: unknown };
 		} catch (e) {
-			log(this.id, 'tool.availability_failed', { args, ...errInfo(e) });
+			log(this.id, 'tool.availability_failed', { args, ms: Date.now() - t, ...errInfo(e) });
 			return { ok: false, content: unknown };
 		}
 	}
@@ -688,25 +704,29 @@ export class DemoSession {
 		};
 
 		// Google Calendar first; if it is off or fails, email an invite.ics instead.
+		log(this.id, 'tool.meeting_start', { email: m.email, start: m.start, end, team: TEAM_EMAILS, calendar: calendarEnabled, email_fallback: mailEnabled });
 		if (calendarEnabled) {
+			const t = Date.now();
 			try {
 				const out = await bookMeeting({ email: m.email, name: m.name, start: m.start, end, summary, description });
-				log(this.id, out.ok ? 'tool.meeting' : 'tool.meeting_failed', { args, end, via: 'calendar', result: out.text.slice(0, 500) });
+				log(this.id, out.ok ? 'tool.meeting' : 'tool.meeting_failed', { args, end, via: 'calendar', ms: Date.now() - t, meetLink: out.meetLink, result: out.text.slice(0, 500) });
 				if (out.ok) return booked({ email: m.email, start: m.start, end, meetLink: out.meetLink, via: 'calendar' });
 			} catch (e) {
-				log(this.id, 'tool.meeting_failed', { args, via: 'calendar', ...errInfo(e) });
+				log(this.id, 'tool.meeting_failed', { args, via: 'calendar', ms: Date.now() - t, ...errInfo(e) });
 			}
 		}
 		if (mailEnabled) {
+			const t = Date.now();
 			try {
 				const to = [m.email, ...TEAM_EMAILS.filter((e) => e.toLowerCase() !== m.email.toLowerCase())];
 				const out = await emailInvite({ to, start, end: new Date(end), summary, description });
-				log(this.id, 'tool.meeting', { args, end, via: 'email', result: out.text });
+				log(this.id, 'tool.meeting', { args, end, via: 'email', ms: Date.now() - t, result: out.text });
 				return booked({ email: m.email, start: m.start, end, via: 'email' });
 			} catch (e) {
-				log(this.id, 'tool.meeting_failed', { args, via: 'email', ...errInfo(e) });
+				log(this.id, 'tool.meeting_failed', { args, via: 'email', ms: Date.now() - t, ...errInfo(e) });
 			}
 		}
+		log(this.id, 'tool.meeting_failed', { args, reason: calendarEnabled || mailEnabled ? 'every booking route failed (see above)' : 'neither Google Calendar nor email is set up' });
 		res.actions.push({ type: 'schedule_meeting', args, ok: false });
 		return { ok: false, content: CALENDAR_DOWN };
 	}

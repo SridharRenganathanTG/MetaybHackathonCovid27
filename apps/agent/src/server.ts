@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { DemoSession } from './agent.ts';
 import { joinCall } from './livekit.ts';
-import { PUBLIC_WEB_URL } from './calendar.ts';
+import { bookingConfig, PUBLIC_WEB_URL } from './calendar.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
@@ -55,7 +55,14 @@ const memory = () => {
 		return undefined;
 	}
 };
-app.get('/health', (_req, res) => void res.json({ ok: true, sessions: sessions.size, memory: memory() }));
+// booking: on/off flags only (no addresses or ids), so a live deploy's invite setup can be checked from a browser.
+app.get('/health', (_req, res) => {
+	const b = bookingConfig();
+	res.json({ ok: true, sessions: sessions.size, memory: memory(), booking: { calendar: b.calendar, email: b.email, teamInvites: b.teamInvites, publicWebUrl: b.publicWebUrl } });
+});
+// Once at startup: what booking and team invites will use, so a missing variable shows up before the first call.
+log('server', 'booking.config', bookingConfig());
+
 // Starting a session and briefs need the passcode (sent by the web app's server). Everything under
 // /sessions/<id> needs the session id instead: a random UUID only the page that started it knows.
 const needPasscode: express.RequestHandler = (req, res, next) =>
@@ -89,6 +96,7 @@ app.post('/sessions', needPasscode, async (req, res) => {
 	sessions.set(session.id, session);
 	// The web app names rooms demo-<its session id>, and its join page is /join/<that id>.
 	if (body.data.room?.startsWith('demo-')) session.joinLink = `${PUBLIC_WEB_URL}/join/${body.data.room.slice('demo-'.length)}`;
+	log(session.id, 'call.join_link', { room: body.data.room, joinLink: session.joinLink ?? null });
 	if (body.data.room) {
 		try {
 			session.call = await joinCall(session.id, body.data.room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from));
