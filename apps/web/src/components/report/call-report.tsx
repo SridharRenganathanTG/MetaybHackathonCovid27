@@ -29,6 +29,17 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
   const shown = [...new Set(report.shown)];
   const transcript = report.lines.filter((l) => l.text.trim());
   const visible = showAll ? transcript : transcript.slice(0, 8);
+  // The question that made MetaMate bring someone in: same words, or else the last one asked before the handoff.
+  const h = report.handoff;
+  const escalatedId = h
+    ? (
+        r.questions.find((q) => q.text.trim() === h.question.trim()) ??
+        r.questions.filter((q) => q.at <= h.requestedAt).at(-1)
+      )?.id
+    : undefined;
+  const isEscalated = (q: { id: number }) => q.id === escalatedId;
+  const escalated = r.questions.filter(isEscalated).length;
+  const answeredByAi = r.questions.length - escalated;
   const scoreTone = r.label === "Hot" ? "text-human" : r.label === "Warm" ? "text-warning" : "text-muted";
 
   function copySummary() {
@@ -87,14 +98,26 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
           </div>
           <div className="mt-1.5 text-xs text-subtle">{r.score} / 100</div>
         </Card>
-        <Stat label="Questions asked" value={r.questions.length} />
-        <Stat label="Parts of the product shown" value={shown.length} />
+        <Stat label="Demo duration" value={`${r.minutes} min`} note={`${shown.length} parts of the product shown`} />
         <Stat
-          label="Expert brought in"
-          value={report.handoff?.joinedAt ? (report.handoff.name ?? "Yes") : report.handoff ? "Requested" : "No"}
-          note={report.handoff ? departmentLabel[report.handoff.department] : undefined}
+          label="Questions"
+          value={r.questions.length}
+          note={`${answeredByAi} answered by MetaMate${escalated ? `, ${escalated} by a person` : ""}`}
+        />
+        <Stat
+          label="Human step-ins"
+          value={report.handoff?.joinedAt ? "1 handoff" : report.handoff ? "Requested" : "None"}
+          note={
+            report.handoff?.joinedAt
+              ? `${report.handoff.name ?? "Teammate"} (${departmentLabel[report.handoff.department]}) joined at ${clock(report.handoff.joinedAt - report.startedAt)}`
+              : report.handoff
+                ? `${departmentLabel[report.handoff.department]} didn't join in time`
+                : "MetaMate handled it alone"
+          }
         />
       </div>
+
+      <Timeline report={report} />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_20rem]">
         <div className="flex flex-col gap-6">
@@ -110,7 +133,16 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
                     <span className="mt-0.5 shrink-0 font-mono text-xs text-subtle">
                       {clock(q.at - report.startedAt)}
                     </span>
-                    <span className="text-fg">{q.text}</span>
+                    <span className="flex-1 text-fg">{q.text}</span>
+                    {isEscalated(q) ? (
+                      <span className="h-fit shrink-0 rounded-full bg-human-soft px-2 py-0.5 text-xs font-medium text-human">
+                        Escalated to a person
+                      </span>
+                    ) : (
+                      <span className="h-fit shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand-light">
+                        Answered by MetaMate
+                      </span>
+                    )}
                   </li>
                 ))}
               </ol>
@@ -218,6 +250,88 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
         Interest is worked out from the call: questions asked, time spent, buying signals and handoffs.
       </p>
     </div>
+  );
+}
+
+/** The call on one line: when they asked things, when MetaMate asked for a person, when that person joined. */
+function Timeline({ report }: { report: CallReport }) {
+  const total = Math.max(1, report.endedAt - report.startedAt);
+  const pos = (at: number) => `${Math.min(100, Math.max(0, ((at - report.startedAt) / total) * 100))}%`;
+  const asked = report.lines.filter((l) => l.speaker === "prospect");
+  const marks: { at: number; label: string; tone: "brand" | "human" | "success" | "muted" }[] = [
+    { at: report.startedAt, label: "Demo started", tone: "muted" },
+    ...(report.handoff
+      ? [
+          {
+            at: report.handoff.requestedAt,
+            label: `${departmentLabel[report.handoff.department]} requested`,
+            tone: "human" as const,
+          },
+        ]
+      : []),
+    ...(report.handoff?.joinedAt
+      ? [
+          {
+            at: report.handoff.joinedAt,
+            label: `${report.handoff.name ?? "Teammate"} joined`,
+            tone: "success" as const,
+          },
+        ]
+      : []),
+    { at: report.endedAt, label: "Call ended", tone: "muted" },
+  ];
+
+  return (
+    <Card className="mt-6 p-5 break-inside-avoid">
+      <h2 className="text-sm font-semibold tracking-wide text-subtle uppercase">Call timeline</h2>
+      <div className="relative mx-2 mt-14 mb-12 h-2 rounded-full bg-surface-3">
+        <div
+          className="bg-brand-gradient absolute inset-y-0 left-0 rounded-full opacity-30"
+          style={{ width: "100%" }}
+        />
+        {asked.map((q) => (
+          <span
+            key={q.id}
+            title={`${clock(q.at - report.startedAt)} · ${q.text}`}
+            className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-canvas bg-brand shadow"
+            style={{ left: pos(q.at) }}
+          />
+        ))}
+        {marks.map((m, i) => (
+          <div
+            key={m.label}
+            className={cn(
+              "absolute flex flex-col",
+              i === 0
+                ? "items-start"
+                : i === marks.length - 1
+                  ? "-translate-x-full items-end"
+                  : "-translate-x-1/2 items-center",
+              i % 2 ? "top-4" : "bottom-4 flex-col-reverse",
+            )}
+            style={{ left: pos(m.at) }}
+          >
+            <span
+              className={cn(
+                "size-2.5 rounded-full",
+                m.tone === "human" ? "bg-human" : m.tone === "success" ? "bg-success" : "bg-subtle",
+              )}
+            />
+            <span className="mt-1 mb-1 whitespace-nowrap rounded-md border border-line bg-canvas px-1.5 py-0.5 text-[11px] text-fg shadow-sm">
+              <span className="font-mono text-subtle">{clock(m.at - report.startedAt)}</span> {m.label}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center gap-4 text-xs text-muted">
+        <span className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-full bg-brand" /> A question (hover to read it)
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-full bg-human" /> Handoff
+        </span>
+      </div>
+    </Card>
   );
 }
 
