@@ -156,11 +156,18 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   // Lines go in speaking order: a spoken line arrives only after its speaker finishes, so it can belong
   // above lines that came in while they were still talking.
   const addLine = useCallback(
-    (speaker: Speaker, name: string, text: string, spokenAt?: number) => {
+    (
+      speaker: Speaker,
+      name: string,
+      text: string,
+      spokenAt?: number,
+      // Extra detail saved with the line (handoff, someone joining, call ended)
+      extra?: { kind?: LineKind; meta?: Record<string, unknown> },
+    ) => {
       const id = ++lineId.current;
       const at = spokenAt ?? Date.now();
       if (spokenAt !== undefined) spokenLines.current.add(id);
-      recordLine(sessionId, { speaker, name, text, at });
+      recordLine(sessionId, { speaker, name, text, at, ...extra });
       setLines((prev) => {
         const i = prev.findLastIndex((l) => l.at <= at);
         const before = prev[i];
