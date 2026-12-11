@@ -26,7 +26,7 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
 
 ## 1. Railway (agent)
 1. Create a project with **New Project → Deploy from GitHub repo**, using this repo on the `main` branch.
-2. Leave **Root Directory** empty (the repo root). Railway reads `railway.json` at the repo root on its own; no dashboard setting is needed. The build log must say it is using the **Dockerfile**. If it says Railpack or Nixpacks, Railway is running the root `npm start` instead, which starts the web app and crashes the agent. That file sets:
+2. Leave **Root Directory** empty (the repo root). Under **Variables**, set `RAILWAY_DOCKERFILE_PATH=apps/agent/Dockerfile`, and under **Settings → Config-as-code** set `/apps/agent/railway.json`. There is no `railway.json` at the repo root on purpose: Railway applies a root file to every service from this repo, so the discovery service would build the agent. The build log must say `apps/agent/Dockerfile`. If it says Railpack or Nixpacks, the variable is missing. `apps/agent/railway.json` sets:
    - the build: `apps/agent/Dockerfile`, with the repo root as context;
    - the health check: `/health`;
    - redeploys only when `apps/agent/**` changes.
@@ -103,7 +103,7 @@ The web app stores clients, bookings and conversations in Postgres and serves `/
 Without it, MetaMate still gives free-form demos, but it can't prepare a product, follow a verified plan or sign in to a product behind a login.
 
 1. In the same Railway project, click **New → GitHub Repo**, pick this repo again, and name the service `discovery`. The name is used in the private addresses below.
-2. Under **Settings → Config-as-code**, set the config file path to `/apps/api/railway.json`. It builds `apps/api/Dockerfile` and checks `/api/v1/health`. Without this setting, Railway reads the root `railway.json` and builds the agent again.
+2. Under **Variables**, set `RAILWAY_DOCKERFILE_PATH=apps/api/Dockerfile`, and under **Settings → Config-as-code** set `/apps/api/railway.json` (it also sets the `/api/v1/health` check). The build log must say `apps/api/Dockerfile`.
 3. Under **Settings → Networking**, click **Generate Domain** with target port **4000**. You get `https://<discovery>.up.railway.app`, which the web app calls. Don't give port 4010 a public domain: it's the agent's egress proxy and must stay on the private network.
 4. Set these **Variables** on `discovery`:
 
