@@ -74,6 +74,7 @@ const demoRows: (typeof demos.$inferInsert)[] = [];
 const messageRows: (typeof demoMessages.$inferInsert)[] = [];
 const bookingRows: (typeof bookings.$inferInsert)[] = [];
 const feedbackRows: (typeof demoFeedback.$inferInsert)[] = [];
+const RATINGS = [5, 4, 5, 3, 4, 5, 5, 2, 4, 5, 4, 3, 5, 4, 1, 5, 4, 5, 3, 4, 5, 4, 5, 2];
 const comments: Record<number, string[]> = {
   5: ["Honestly better than most live demos I've had.", "Loved that it answered pricing questions straight away.", "Very clear. Sharing this with our ops lead.", "Fast, friendly and it actually clicked through the real product."],
   4: ["Good walkthrough, would like a deeper look at reports.", "Helpful. The handoff to sales was smooth.", "Nice, a couple of pauses but it got there."],
@@ -115,7 +116,7 @@ for (let i = 0; i < 36; i++) {
 
   // ~75% leave a rating, mostly happy: 5/4 common, a few 3s, the odd 1-2.
   if (rand() < 0.75) {
-    const rating = pick([5, 5, 5, 5, 4, 4, 4, 4, 3, 3, 2, 1]);
+    const rating = RATINGS[feedbackRows.length % RATINGS.length]!; // fixed mix: rand() right after the 0.75 check is correlated with it
     const pool = rating >= 4 ? goodTags : rating <= 2 ? badTags : [...goodTags, ...badTags];
     const tags = [...new Set([pick(pool), pick(pool)])].slice(0, 1 + Math.floor(rand() * 2));
     feedbackRows.push({ demoId: id, rating, tags, comment: rand() < 0.6 ? pick(comments[rating]) : "", at: new Date(t + 60_000) });

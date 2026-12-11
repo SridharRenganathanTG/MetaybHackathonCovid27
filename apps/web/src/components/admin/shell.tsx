@@ -71,13 +71,38 @@ export function LoginForm({ wrong }: { wrong?: boolean }) {
 export function Rating({ value }: { value: number }) {
   const tone = value >= 4 ? "text-success" : value <= 2 ? "text-danger" : "text-warning";
   return (
-    <span className="whitespace-nowrap" aria-label={`${value} out of 5`}>
+    // Low ratings shake once so they get looked at.
+    <span
+      className={value <= 2 ? "mm-shake inline-block rounded-md px-1 whitespace-nowrap" : "whitespace-nowrap"}
+      aria-label={`${value} out of 5`}
+    >
       <span className={`font-semibold ${tone}`}>{value}</span>{" "}
       <span className="tracking-tight text-brand" aria-hidden="true">
         {"★".repeat(value)}
         <span className="text-line-strong">{"★".repeat(5 - value)}</span>
       </span>
     </span>
+  );
+}
+
+/** Shimmering placeholder of the dashboard (tiles, a chart row, a table) while the first data loads. */
+export function AdminSkeleton() {
+  const block = "mm-skel rounded-2xl";
+  return (
+    <AdminShell>
+      <div className={`${block} h-11 w-full max-w-xl`} />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className={`${block} h-32`} />
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className={`${block} h-72 lg:col-span-2`} />
+        <div className={`${block} h-72`} />
+      </div>
+      <div className={`${block} h-64`} />
+      <span className="sr-only">Loading…</span>
+    </AdminShell>
   );
 }
 

@@ -7,7 +7,7 @@ import { WebSocketServer } from 'ws';
 import { DemoSession, type GraphContext } from './agent.ts';
 import { discovery, DiscoveryApiError } from './discovery-client.ts';
 import { joinCall } from './livekit.ts';
-import { bookingConfig, PUBLIC_WEB_URL } from './calendar.ts';
+import { AVAILABILITY_CALENDAR_ID, bookingConfig, calendarEnabled, freeBusy, PUBLIC_WEB_URL, TIME_ZONE } from './calendar.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
@@ -151,6 +151,7 @@ app.use((req, res, next) => {
 app.use('/sessions', requireService);
 app.use('/escalations', requireService);
 app.use('/briefs', requireService);
+app.use('/availability', requireService);
 
 /** The graph's product and entry URL, from the discovery API (server-owned, never from the client). */
 async function graphContext(graphId: string): Promise<GraphContext> {
@@ -194,6 +195,27 @@ app.post('/briefs/:id', needPasscode, (req, res) => {
 app.get('/briefs/:id', needPasscode, (req, res) => {
 	const brief = briefs.get(req.params.id);
 	return void (brief ? res.json(brief) : res.status(404).json({ error: 'No brief yet' }));
+});
+
+// The team's busy times, for the admin's availability grid. Read-only; same checks as briefs.
+const AvailabilityQuery = z
+	.object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }) })
+	.refine((q) => Date.parse(q.to) > Date.parse(q.from) && Date.parse(q.to) - Date.parse(q.from) <= 31 * 86_400_000, 'Range must be 1 day to 31 days');
+const BusyReply = z.object({ calendars: z.record(z.string(), z.object({ busy: z.array(z.object({ start: z.string(), end: z.string() })).default([]) })) });
+app.get('/availability', needPasscode, async (req, res) => {
+	const q = AvailabilityQuery.safeParse(req.query);
+	if (!q.success) return void res.status(400).json({ error: q.error.issues[0]?.message ?? 'Bad range' });
+	if (!calendarEnabled) return void res.json({ enabled: false });
+	try {
+		const out = await freeBusy(q.data.from, q.data.to);
+		const parsed = out.ok ? BusyReply.safeParse(JSON.parse(out.text)) : undefined;
+		if (!parsed?.success) return void res.status(502).json({ error: 'Calendar did not answer' });
+		const busy = Object.values(parsed.data.calendars).flatMap((c) => c.busy);
+		res.json({ enabled: true, calendar: AVAILABILITY_CALENDAR_ID, timeZone: TIME_ZONE, busy });
+	} catch (e) {
+		log('server', 'availability.failed', errInfo(e));
+		res.status(502).json({ error: 'Calendar not reachable' });
+	}
 });
 
 app.post('/sessions', needPasscode, async (req, res) => {
