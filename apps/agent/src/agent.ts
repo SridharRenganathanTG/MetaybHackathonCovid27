@@ -60,6 +60,9 @@ const MAX_SAY_CHARS = 300;
 // Narration lines are written while the first screens load; a step waits at most this long for them.
 const NARRATION_TIMEOUT_MS = 10_000;
 const NARRATION_WAIT_MS = Number(process.env.NARRATION_WAIT_MS ?? 4_000);
+// Scroll tour while a verified screen is narrated: up to this many Page Downs, this far apart (0 disables it).
+const TOUR_SCROLLS = Number(process.env.DEMO_TOUR_SCROLLS ?? 3);
+const TOUR_PAUSE_MS = Number(process.env.DEMO_TOUR_PAUSE_MS ?? 2_500);
 const abortableDelay = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
 	const t = setTimeout(resolve, ms);
 	signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
@@ -1054,6 +1057,15 @@ export class DemoSession {
 				if (!pending) return undefined;
 				const lines = await Promise.race([pending, abortableDelay(NARRATION_WAIT_MS, s).then(() => undefined)]);
 				return lines?.get(step.stepId);
+			},
+			// Read-only keyboard scrolling through the verified page while it is narrated (Chrome scrolls smoothly).
+			tour: async (s) => {
+				for (let i = 0; i < TOUR_SCROLLS && !s.aborted; i++) {
+					await abortableDelay(TOUR_PAUSE_MS, s);
+					if (s.aborted) break;
+					const out = await this.browserCall('browser_press_key', { key: 'PageDown' });
+					if (!out.ok) break;
+				}
 			},
 		}, signal);
 		this.narrations.delete(workflowId);

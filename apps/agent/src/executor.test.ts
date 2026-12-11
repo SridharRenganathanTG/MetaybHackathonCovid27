@@ -267,3 +267,49 @@ test('a missing element fails the step instead of clicking something similar', a
 	assert.ok(!calls.some((c) => c.startsWith('click')), 'neither a longer name nor another role is accepted');
 	assert.match(report.failed[0]?.reason ?? '', /0 elements match/);
 });
+
+const assistance = (extra: Partial<Workflow['humanAssistance'][number]> = {}): Workflow['humanAssistance'][number] => ({
+	escalationId: 'h1', objective: 'Navigate site sections', capability: { name: 'Navigate site sections', readiness: 'REQUIRES_VALIDATION' },
+	reason: 'REQUIRES_VALIDATION', explanation: 'The destination was never reached.', question: null, suggestedExpertise: 'PRODUCT_SPECIALIST', ...extra,
+});
+const withAssistance = (a: Workflow['humanAssistance'][number]) => {
+	const flow = productsFlow();
+	const help = step('REQUEST_HUMAN_ASSISTANCE', { executable: false, capabilityNodeId: null, capabilityName: a.capability?.name ?? null, escalationId: a.escalationId });
+	flow.steps.splice(flow.steps.length - 1, 0, help);
+	flow.steps.forEach((s, i) => (s.sequence = i + 1));
+	return { ...flow, humanAssistance: [a] };
+};
+
+test('an item that only could not be verified is reported as not shown, without paging a person', async () => {
+	const { port, calls } = fakePort();
+	const report = await runWorkflow(withAssistance(assistance()), port, new AbortController().signal);
+	assert.ok(!calls.includes('escalate'), 'no colleague is requested for an unverifiable capability');
+	assert.equal(report.escalations.length, 0);
+	assert.deepEqual(report.failed.map((f) => f.capability), ['Navigate site sections']);
+	assert.deepEqual(report.verified, ['View products'], 'the rest of the demo still runs');
+});
+
+test('a question the product data cannot answer still requests a person', async () => {
+	const { port, calls } = fakePort();
+	const asked = assistance({ capability: null, objective: 'Pricing for 50 users', reason: 'INSUFFICIENT_EVIDENCE', question: 'How much for 50 users?', suggestedExpertise: 'SALES' });
+	const report = await runWorkflow(withAssistance(asked), port, new AbortController().signal);
+	assert.ok(calls.includes('escalate'));
+	assert.equal(report.escalations.length, 1);
+	const business = assistance({ reason: 'BUSINESS_QUESTION' });
+	const second = fakePort();
+	await runWorkflow(withAssistance(business), second.port, new AbortController().signal);
+	assert.ok(second.calls.includes('escalate'), 'business questions always go to a person');
+});
+
+test('a verified screen is scrolled while it is narrated, and never before it is verified', async () => {
+	const { port } = fakePort();
+	const tours: string[] = [];
+	port.tour = async () => { tours.push('tour'); };
+	await runWorkflow(productsFlow(), port, new AbortController().signal);
+	assert.deepEqual(tours, ['tour']);
+	const failing = fakePort();
+	const notTours: string[] = [];
+	failing.port.tour = async () => { notTours.push('tour'); };
+	await runWorkflow(productsFlow(state('/products', ['Not on this page'])), failing.port, new AbortController().signal);
+	assert.deepEqual(notTours, [], 'an unverified screen is not narrated or toured');
+});

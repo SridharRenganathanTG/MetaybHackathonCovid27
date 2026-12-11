@@ -42,6 +42,11 @@ export interface ExecutorPort {
 	 * to a plain line built from the verified screen. Called only after the step's screen passed its check.
 	 */
 	narrate?(step: WorkflowStep, signal: AbortSignal): Promise<string | undefined>;
+	/**
+	 * Optional: while a verified screen is being narrated, scroll it gently (read-only keyboard scrolling) so the
+	 * prospect sees the whole page, not one still frame. Runs alongside the speech; never navigates or clicks.
+	 */
+	tour?(signal: AbortSignal): Promise<void>;
 }
 
 export interface ExecutionReport {
@@ -375,7 +380,7 @@ export async function runWorkflow(workflow: Workflow, port: ExecutorPort, signal
 				if (signal.aborted) return { ok: false, detail: 'interrupted before narration' };
 				if (text) {
 					port.say(text, step.stepId);
-					await port.waitForSpeech(signal, EXEC_LIMITS.speechWaitMs);
+					await Promise.all([port.waitForSpeech(signal, EXEC_LIMITS.speechWaitMs), port.tour?.(signal).catch(() => undefined)]);
 				}
 				if (step.capabilityName && !report.verified.includes(step.capabilityName)) report.verified.push(step.capabilityName);
 				return { ok: true, detail: 'narrated after verification' };
@@ -383,6 +388,13 @@ export async function runWorkflow(workflow: Workflow, port: ExecutorPort, signal
 			case 'REQUEST_HUMAN_ASSISTANCE': {
 				const request = workflow.humanAssistance.find((a) => a.escalationId === step.escalationId);
 				if (!request) return { ok: false, detail: 'unknown escalation' };
+				// A capability that only could not be verified is reported as not shown; a person is requested only
+				// for something the prospect asked that the product data cannot answer (the request carries the question).
+				if (!request.question && request.reason !== 'BUSINESS_QUESTION') {
+					const name = request.capability?.name ?? request.objective ?? 'this part';
+					if (!report.failed.some((f) => f.capability === name)) report.failed.push({ capability: name, reason: 'cannot be shown live yet' });
+					return { ok: true, skipped: true, detail: `not shown live: ${request.reason}` };
+				}
 				report.escalations.push(request);
 				port.escalate(request, step.stepId);
 				return { ok: true, detail: request.reason };

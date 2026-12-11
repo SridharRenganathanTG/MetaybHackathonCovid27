@@ -19,7 +19,7 @@ export function watchScreen(port: () => number | undefined, onFrame: (jpegBase64
 				if (page) {
 					await new Promise<void>((done) => {
 						ws = new WebSocket(page.webSocketDebuggerUrl!, { perMessageDeflate: false });
-						ws.on('open', () => ws!.send(JSON.stringify({ id: 1, method: 'Page.startScreencast', params: { format: 'jpeg', quality: 70, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height } })));
+						ws.on('open', () => ws!.send(JSON.stringify({ id: 1, method: 'Page.startScreencast', params: { format: 'jpeg', quality: Number(process.env.SCREEN_JPEG_QUALITY ?? 85), maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height } })));
 						ws.on('message', (raw) => {
 							const m = JSON.parse(raw.toString());
 							if (m.method !== 'Page.screencastFrame') return;
