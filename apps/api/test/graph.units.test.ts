@@ -153,6 +153,45 @@ describe("Product graph construction", () => {
     assert.ok(!graph.capabilities.some((c) => c.capabilityId === "screen-state_new"));
   });
 
+  it("names synthesised screens from heading text, never the markdown marker or a marketing headline", () => {
+    const screenName = (mutate: (f: ReturnType<typeof graphFixture>) => void) =>
+      build(GRAPH_A, mutate).capabilities.find((c) => c.capabilityId === "screen-state_home")?.name;
+    const home = (f: ReturnType<typeof graphFixture>) => (f.result.states as any[]).find((s) => s.stateId === "state_home");
+    assert.equal(screenName((f) => (home(f).headings = ["## Orders portal"])), "View Orders portal");
+    // A headline is not a screen name: the page title's own segment is (the shared " | Shop" is the site name).
+    assert.equal(
+      screenName((f) => {
+        home(f).headings = ["# We build software that feels instantaneous for modern teams."];
+        home(f).title = "Dashboard overview | Shop";
+        (f.result.states as any[]).find((s) => s.stateId === "state_orders").title = "Orders | Shop";
+      }),
+      "View Dashboard overview"
+    );
+  });
+
+  it("offers no screen capability for soft error pages or screens without headings to verify", () => {
+    const screens = (mutate: (f: ReturnType<typeof graphFixture>) => void) =>
+      build(GRAPH_A, mutate).capabilities.filter((c) => c.capabilityId === "screen-state_home");
+    const home = (f: ReturnType<typeof graphFixture>) => (f.result.states as any[]).find((s) => s.stateId === "state_home");
+    assert.equal(screens((f) => (home(f).headings = ["# 404", "## Page Not Found"])).length, 0);
+    assert.equal(screens((f) => (home(f).headings = ["# Page not found"])).length, 0);
+    assert.equal(screens((f) => (home(f).headings = [])).length, 0);
+    assert.equal(screens((f) => (home(f).headings = ["# Orders portal"])).length, 1);
+  });
+
+  it("does not offer a navigation whose only observed screen is the starting one", () => {
+    // The analysis claims a navigation but cites only the start screen: its destination was never reached.
+    const graph = build(GRAPH_A, (f) => {
+      const caps = (f.analysis as any).capabilities as any[];
+      const view = caps.find((c) => c.action === "view" && c.stateIds?.length);
+      caps.push({ ...view, capabilityId: "cap_nav_start", name: "Navigate to Orders portal", action: "navigate", stateIds: ["state_home"], elementIds: [], uncertainties: [] });
+    });
+    const nav = graph.capabilities.find((c) => c.capabilityId === "cap_nav_start");
+    assert.ok(nav, "the capability is kept, visible");
+    assert.notEqual(nav.readiness, "READY_FOR_READ_ONLY_DEMO");
+    assert.ok(nav.readinessReasons.some((r) => /destination was never reached/.test(r)));
+  });
+
   it("places orphan capabilities in a structural Unclassified group without fabricating modules", () => {
     const modules = graph.nodes.filter((n) => n.type === "MODULE");
     assert.deepEqual(modules.map((m) => m.label).sort(), ["Orders", "Screens", "Unclassified"]);

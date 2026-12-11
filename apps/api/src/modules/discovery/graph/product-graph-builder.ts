@@ -689,7 +689,7 @@ class Builder {
       restrictions: [],
       uncertainties: capability.uncertainties.map((u) => this.clean(u, 200)).filter(Boolean)
     };
-    this.classifyReadiness(profile, allStates);
+    this.classifyReadiness(profile, allStates, startStateId);
     const node = this.nodes.get(nodeId)!;
     Object.assign(node.properties, {
       verificationScope: profile.verificationScope,
@@ -725,6 +725,12 @@ class Builder {
     const added: CapabilityProfile[] = [];
     const seen = new Set<string>();
     let groupId: string | null = null;
+    // Title segments on several pages are the site's name ("About | Acme"), not a screen's.
+    const segmentCounts = new Map<string, number>();
+    for (const s of new Set(this.result.pages.map((p) => this.statesById.get(p.stateId)).filter((s) => s !== undefined))) {
+      for (const seg of new Set(titleSegments(s.title))) segmentCounts.set(seg.toLowerCase(), (segmentCounts.get(seg.toLowerCase()) ?? 0) + 1);
+    }
+    const sharedTitleSegments = new Set([...segmentCounts].filter(([, n]) => n > 1).map(([seg]) => seg));
     for (const page of this.result.pages) {
       const state = this.statesById.get(page.stateId);
       if (!state || seen.has(state.stateId)) continue;
@@ -734,7 +740,11 @@ class Builder {
       // Showing a screen only follows executed, policy-eligible navigation and clicks nothing on it, so a
       // list page with a blocked button on it can still be shown. Form and payment pages are not offered.
       if (/\/(new|create|add|edit|delete|remove|checkout|payment|pay)(\/|$)/i.test(safePath(state.url))) continue;
-      const screen = this.clean(state.headings[0], 60) || this.clean(state.title, 60) || safePath(state.url);
+      // Error pages (HTTP errors, and single-page apps' soft "404 / not found" screens) are not demonstrable.
+      if ((page.httpStatus ?? 200) >= 400 || isErrorScreen(state.title, state.headings)) continue;
+      // The executor verifies a synthesised screen by its headings: without any, it could only check the URL.
+      if (state.headings.map(headingText).filter(Boolean).length === 0) continue;
+      const screen = screenName(state, sharedTitleSegments);
       if (!screen || screen === "/") continue;
       const name = `View ${screen}`;
       groupId ??= this.addScreensGroup(productNodeId);
@@ -752,7 +762,7 @@ class Builder {
           stateIds: [state.stateId],
           elementIds: [],
           evidenceIds: [state.pageCaptureObservationId],
-          lexicalSupport: lexicalSupport(name, [state.title ?? "", ...state.headings, safePath(state.url)]),
+          lexicalSupport: lexicalSupport(name, [state.title ?? "", ...state.headings.map(headingText), safePath(state.url)]),
           uncertainties: []
         },
         groupId,
@@ -823,7 +833,7 @@ class Builder {
    * non-authenticated state over executed steps, resolvable evidence,
    * supported naming and no unresolved ambiguity.
    */
-  private classifyReadiness(profile: CapabilityProfile, stateIds: string[]): void {
+  private classifyReadiness(profile: CapabilityProfile, stateIds: string[], startStateId: string | null = null): void {
     const reasons: string[] = [];
     const restrictions: string[] = [];
     const set = (readiness: DemoReadiness) => {
@@ -867,6 +877,15 @@ class Builder {
     if (!profile.navigation.resolved) {
       reasons.push(profile.navigation.reason ?? "No executed navigation path.");
       return set("REQUIRES_VALIDATION");
+    }
+    // A navigation whose only recorded screen is the starting one never showed its destination: opening the
+    // start page would "verify" it without demonstrating anything (Phase 9).
+    if (profile.action === "navigate" && startStateId !== null && stateIds.length > 0 && stateIds.every((id) => id === startStateId)) {
+      reasons.push("Only the starting screen was observed: the navigation's destination was never reached.");
+    }
+    // A demonstration is verified on screen by recorded headings and named elements, never by the URL alone.
+    if (profile.targetElements.length === 0 && stateIds.every((id) => (this.statesById.get(id)?.headings ?? []).every((h) => !headingText(h)))) {
+      reasons.push("Its screens have no recorded headings or elements, so a demonstration could not be verified.");
     }
     if (!DEMO_ACTIONS.has(profile.action)) reasons.push(`"${profile.action}" needs user input that discovery never entered.`);
     if (profile.verificationScope === "NOT_EXECUTED") reasons.push("The capability's UI was not reached by executed steps.");
@@ -1071,6 +1090,41 @@ const topicWords = (text: string): Set<string> =>
   );
 
 /** How many topic words of the capability's name the state's path, title or headings contain. */
+function titleSegments(title: string | null | undefined): string[] {
+  return (title ?? "").split(/\s+[|–—-]\s+/).map((s) => s.trim()).filter(Boolean);
+}
+
+const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
+
+/**
+ * A short, recognisable screen name from server-owned facts: a concise first heading ("Orders"); else the
+ * page title's own segment ("About Our Studio | Acme" -> "About Our Studio"), skipping segments shared by
+ * several pages (the site name); else the last path segment ("/solutions/ai-solutions" -> "Ai Solutions").
+ * Marketing headlines ("We Engineer AI Solutions for Modern Businesses.") are not used as names.
+ */
+function screenName(state: { url: string; title: string | null; headings: string[] }, shared: ReadonlySet<string>): string {
+  const heading = headingText(state.headings[0]).replace(/\s+/g, " ").trim();
+  if (heading && words(heading) <= 4 && heading.length <= 40 && !/[.!?…]$/.test(heading)) return heading;
+  const own = titleSegments(state.title).find((seg) => !shared.has(seg.toLowerCase()) && words(seg) <= 6 && seg.length <= 60);
+  if (own) return own;
+  const path = safePath(state.url);
+  if (path === "/") return "Home";
+  const last = path.split("/").filter(Boolean).filter((seg) => seg !== ":id").at(-1);
+  if (last) return last.split(/[-_]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  return heading.length > 60 ? `${heading.slice(0, 59)}…` : heading;
+}
+
+/** A soft error screen ("404", "Page not found") served with HTTP 200, as single-page apps do. */
+function isErrorScreen(title: string | null | undefined, headings: string[]): boolean {
+  const texts = [...headings.slice(0, 2).map(headingText), ...titleSegments(title).slice(0, 1)];
+  return texts.some((t) => /^(?:error\s*)?(?:404|403|500)\b|^(?:page\s+)?not\s+found\b|^something went wrong\b/i.test(t.trim()));
+}
+
+/** Heading text without the markdown level marker exploration records ("## Orders" -> "Orders"). */
+function headingText(heading: string | undefined): string {
+  return (heading ?? "").replace(/^#{1,6}\s+/, "");
+}
+
 function stateRelevance(capabilityName: string, state: { url: string; title: string | null; headings: string[] }): number {
   const wanted = topicWords(capabilityName);
   if (wanted.size === 0) return 0;
