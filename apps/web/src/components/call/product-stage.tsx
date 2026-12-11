@@ -58,11 +58,11 @@ export function ProductStage({
   // The window takes the shape of the agent's browser (16:9 by default), learnt from the video itself.
   const [ratio, setRatio] = useState(DEFAULT_RATIO);
   return (
-    <div className={cn("relative h-full w-full overflow-hidden", live ? "bg-aurora" : "bg-canvas")}>
+    <div className={cn("relative h-full w-full overflow-hidden", live ? "bg-transparent" : "bg-canvas")}>
       {live ? (
         // The agent's real browser in a rounded window: below the top controls, above the captions, so nothing covers the site.
         // It paints its own cursor and highlights what it points at.
-        <div className="absolute inset-x-3 top-16 bottom-16 flex items-center justify-center [container-type:size] sm:inset-x-4">
+        <div className="absolute inset-4 flex items-center justify-center [container-type:size]">
           <div
             className="overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-panel"
             style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}

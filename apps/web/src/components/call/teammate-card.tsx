@@ -36,7 +36,7 @@ export function TeammateCard({
   const joined = handoff.status === "joined";
 
   return (
-    <div className="w-80 animate-[mm-slide-in_0.45s_ease-out] rounded-2xl border border-human/30 bg-canvas/95 p-4 shadow-panel backdrop-blur-xl">
+    <div className="w-full animate-[mm-slide-in_0.45s_ease-out] rounded-2xl border border-human/30 bg-canvas/95 p-4 shadow-panel backdrop-blur-xl">
       <div className="flex items-center gap-3">
         {joined ? (
           <span className="flex size-10 items-center justify-center rounded-full bg-human-soft text-sm font-semibold text-human">
