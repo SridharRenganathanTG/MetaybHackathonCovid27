@@ -8,6 +8,7 @@ import type { HostResolver } from "../security/dns-guard.js";
 import type { EgressProxy } from "../security/egress-proxy.js";
 import { preflightTarget, toDiscoveryError } from "../session/page-session.js";
 import type { IssuedGrant } from "../security/session-authorisation.js";
+import type { SignInCredentials } from "../auth/sign-in.js";
 import { resolveBudget, type ExplorationOptions } from "./exploration.schemas.js";
 import type { ExplorationResult } from "./exploration.types.js";
 import { ExplorationRun } from "./exploration-run.js";
@@ -54,7 +55,9 @@ export class ExplorationService {
     signal?: AbortSignal,
     owner?: string,
     /** Session-scoped authorisation for this exploration (prepare), if its host is not configured. */
-    authorisation?: IssuedGrant | null
+    authorisation?: IssuedGrant | null,
+    /** Demo-account credentials to sign in with before exploring (prepare only). Never stored with the session. */
+    signIn?: SignInCredentials
   ): Promise<ExplorationResult> {
     const sessionId = randomUUID();
     const startedAt = new Date();
@@ -81,12 +84,13 @@ export class ExplorationService {
       const startUrl = await preflightTarget(rawUrl, config.policy, this.deps.resolver);
       const run = new ExplorationRun(
         { config, egressProxy: this.deps.egressProxy },
-        { sessionId, startUrl, budget: effective, clamped, startedAt, startedPerf, ...(signal ? { signal } : {}) }
+        { sessionId, startUrl, budget: effective, clamped, startedAt, startedPerf, ...(signal ? { signal } : {}), ...(signIn ? { signIn } : {}) }
       );
-      const result = await this.deps.browserManager.withSession(
+      const explored = await this.deps.browserManager.withSession(
         { deadlineMs: effective.timeoutMs + HARD_DEADLINE_HEADROOM_MS, ...(authorisation ? { proxyCredentials: authorisation.credentials } : {}) },
         (context) => run.run(context)
       );
+      const result: ExplorationResult = run.loginUrl ? { ...explored, signIn: { loginUrl: run.loginUrl } } : explored;
       if (owner !== undefined && this.deps.sessionStore) {
         this.deps.sessionStore.put({ owner, result, snapshots: run.stateSnapshots });
       }

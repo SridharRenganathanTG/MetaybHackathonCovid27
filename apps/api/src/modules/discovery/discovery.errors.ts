@@ -46,6 +46,10 @@ export const DISCOVERY_ERROR_CODES = {
     httpStatus: 422,
     message: "The page requires authentication and exposed no discoverable content."
   },
+  SIGN_IN_FAILED: {
+    httpStatus: 422,
+    message: "Could not sign in with the demo account: no login form was found, or the product did not accept the sign-in."
+  },
   ACCESS_RESTRICTED: {
     httpStatus: 422,
     message: "The website restricted automated access (for example a CAPTCHA or bot challenge)."

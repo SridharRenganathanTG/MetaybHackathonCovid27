@@ -5,6 +5,8 @@ import type { GraphService } from "../graph/graph.service.js";
 import type { IssuedGrant, SessionAuthorisationStore } from "../security/session-authorisation.js";
 import type { DemoReadiness } from "../graph/product-graph.types.js";
 import type { AnalysisService } from "../intelligence/analysis.service.js";
+import type { SignInCredentials } from "../auth/sign-in.js";
+import type { SignInVault } from "../auth/sign-in-vault.js";
 
 export const PREPARE_STAGES = ["explore", "analyze", "graph"] as const;
 export type PrepareStage = (typeof PREPARE_STAGES)[number];
@@ -26,6 +28,8 @@ export interface PreparationResult {
     audience: string[];
     origin: string;
     entryUrl: string;
+    /** True when discovery signed in with a demo account; the live demo signs in the same way. */
+    signInRequired: boolean;
   };
   readiness: {
     capabilities: number;
@@ -45,6 +49,8 @@ export interface PrepareServiceDeps {
   exploration: ExplorationService;
   analysis: AnalysisService;
   graphs: GraphService;
+  /** Demo-account credentials for signed-in products, kept in memory for the graph's lifetime. */
+  signIns?: SignInVault;
   /** Session-scoped domain authorisation (optional; off unless configured). */
   authorisations?: SessionAuthorisationStore;
   now?: () => number;
@@ -61,7 +67,7 @@ export class PrepareService {
   async prepare(
     url: string,
     owner: string,
-    options: { exploration?: ExplorationOptions; displayName?: string },
+    options: { exploration?: ExplorationOptions; displayName?: string; signIn?: SignInCredentials },
     signal?: AbortSignal,
     onProgress: (event: PrepareProgress) => void = () => {}
   ): Promise<PreparationResult> {
@@ -90,7 +96,10 @@ export class PrepareService {
       async () => {
         authorisation = (await this.deps.authorisations?.authoriseDiscovery(url, owner)) ?? null;
         try {
-          return await this.deps.exploration.explore(url, options.exploration, signal, owner, authorisation);
+          if (options.signIn && !this.deps.signIns) {
+            throw new DiscoveryError("SIGN_IN_FAILED", { message: "Signing in to products is not enabled on this server." });
+          }
+          return await this.deps.exploration.explore(url, options.exploration, signal, owner, authorisation, options.signIn);
         } finally {
           if (authorisation) this.deps.authorisations!.revoke(authorisation.grant.grantId);
         }
@@ -118,6 +127,9 @@ export class PrepareService {
     const graph = this.deps.graphs.load(built.value.graphId, owner);
     const granted = authorisation as IssuedGrant | null;
     if (granted) this.deps.authorisations!.bindGraph(graph.graphId, granted.grant, graph.expiresAt);
+    // The live demo signs in again where discovery did: the credentials stay in memory with the graph.
+    const signedIn = !!(options.signIn && exploration.signIn);
+    if (signedIn) this.deps.signIns!.put(graph.graphId, owner, options.signIn!, exploration.signIn!.loginUrl, graph.expiresAt);
 
     return {
       sessionId: exploration.session.sessionId,
@@ -131,7 +143,8 @@ export class PrepareService {
         businessPurpose: graph.product.businessPurpose,
         audience: graph.product.audience,
         origin: graph.product.origin,
-        entryUrl: new URL(graph.product.entryPath, graph.product.origin).href
+        entryUrl: new URL(graph.product.entryPath, graph.product.origin).href,
+        signInRequired: signedIn
       },
       readiness: {
         capabilities: graph.metrics.capabilities,

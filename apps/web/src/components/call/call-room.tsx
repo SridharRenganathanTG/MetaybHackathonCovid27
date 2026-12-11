@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { useSpeech } from "@/hooks/use-speech";
 import { cn } from "@/lib/cn";
 import { createDemoAgent, getDemoTarget, nameFromUrl, normalizeUrl, type DemoTarget } from "@/lib/demo/agent";
+import type { SignIn } from "@/lib/demo/live-agent";
 import type {
   AgentStatus,
   DemoAgent,
@@ -484,12 +485,13 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     };
   }, [started, wakeControls]);
 
-  function start(withMic: boolean, chosenUrl?: string) {
+  function start(withMic: boolean, chosenUrl?: string, signIn?: SignIn) {
     // Must run inside the click: browsers only allow full screen and sound after a user gesture.
     void document.documentElement.requestFullscreen?.().catch(() => {});
     const chosen = chosenUrl ? { url: chosenUrl, name: nameFromUrl(chosenUrl) } : undefined;
     if (chosen) setTarget((t) => (t ? { ...t, ...chosen } : t));
-    const agent = createDemoAgent(sessionId, chosen);
+    // The demo account goes straight to the agent in memory: never into state, the URL or storage.
+    const agent = createDemoAgent(sessionId, chosen, signIn);
     agentRef.current = agent;
     setLive(agent.kind === "live");
     if (agent.kind === "mock" && "speechSynthesis" in window) {
@@ -785,13 +787,17 @@ function StartGate({
   micSupported,
   target,
 }: {
-  onStart: (withMic: boolean, url?: string) => void;
+  onStart: (withMic: boolean, url?: string, signIn?: SignIn) => void;
   micSupported: boolean;
   target: DemoTarget | null;
 }) {
   const [withMic, setWithMic] = useState(true);
   const [urlInput, setUrlInput] = useState<string | null>(null); // null = untouched, use the default
   const [error, setError] = useState<string | null>(null);
+  // A demo account for products behind a login. Kept in this component's memory only.
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
 
   const live = target?.mode === "live";
   const defaultUrl = target?.url ?? "";
@@ -805,7 +811,12 @@ function StartGate({
       setError("Enter a full website address, like https://your-product.com");
       return;
     }
-    onStart(withMic && micSupported, parsed);
+    const signIn = needsLogin ? { username: username.trim(), password } : undefined;
+    if (signIn && (!signIn.username || !signIn.password)) {
+      setError("Enter the demo account's username and password, or turn off the login option.");
+      return;
+    }
+    onStart(withMic && micSupported, parsed, signIn);
   }
 
   return (
@@ -887,6 +898,64 @@ function StartGate({
               {error ??
                 "Works best with public sites or a demo account. MetaMate stays on this site and never clicks pay or delete."}
             </p>
+
+            <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-muted">
+              <input
+                type="checkbox"
+                checked={needsLogin}
+                onChange={(e) => {
+                  setNeedsLogin(e.target.checked);
+                  setError(null);
+                }}
+                className="size-4 accent-[var(--color-brand)]"
+              />
+              This product needs a login
+            </label>
+
+            {needsLogin && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="demo-username" className="mb-1.5 block text-sm font-medium text-fg">
+                    Demo username / email
+                  </label>
+                  <input
+                    id="demo-username"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                    maxLength={200}
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      setError(null);
+                    }}
+                    className="h-11 w-full rounded-2xl border border-line-strong bg-canvas/90 px-4 text-base text-fg shadow-panel backdrop-blur transition placeholder:text-subtle focus:border-brand focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="demo-password" className="mb-1.5 block text-sm font-medium text-fg">
+                    Demo password
+                  </label>
+                  <input
+                    id="demo-password"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    maxLength={200}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setError(null);
+                    }}
+                    className="h-11 w-full rounded-2xl border border-line-strong bg-canvas/90 px-4 text-base text-fg shadow-panel backdrop-blur transition placeholder:text-subtle focus:border-brand focus:outline-none"
+                  />
+                </div>
+                <p className="text-xs text-subtle sm:col-span-2">
+                  Use a demo account with sample data only. It&apos;s used only for this session and never stored.
+                </p>
+              </div>
+            )}
           </div>
         )}
 

@@ -1,4 +1,4 @@
-import { LiveDemoAgent } from "./live-agent";
+import { LiveDemoAgent, type SignIn } from "./live-agent";
 import { MockDemoAgent } from "./mock-agent";
 import type { DemoAgent } from "./types";
 
@@ -32,7 +32,12 @@ export function getDemoTarget(): DemoTarget {
  * Call inside the Start click: the live agent needs that click to play sound.
  * `chosen` is what the prospect typed on the start screen (a product URL), if anything.
  */
-export function createDemoAgent(sessionId: string, chosen?: { url: string; name: string }): DemoAgent {
+export function createDemoAgent(
+  sessionId: string,
+  chosen?: { url: string; name: string },
+  /** A demo account for a product behind a login: passed in memory only, never put in the URL or storage. */
+  signIn?: SignIn,
+): DemoAgent {
   const target = chosen ? { ...getDemoTarget(), ...chosen } : getDemoTarget();
   const configured = process.env.NEXT_PUBLIC_AGENT_WS_URL;
   // On another device "localhost" is that device: use this page's own origin, which start-lan proxies to the agent.
@@ -45,7 +50,7 @@ export function createDemoAgent(sessionId: string, chosen?: { url: string; name:
   // NEXT_PUBLIC_DEMO_GRAPH=0 turns it off, which brings back the original free browsing mode.
   const graph =
     process.env.NEXT_PUBLIC_DEMO_GRAPH !== "0" && new URLSearchParams(window.location.search).get("graph") !== "0";
-  return new LiveDemoAgent({ url: target.url, name: target.name, wsBase, room, graph });
+  return new LiveDemoAgent({ url: target.url, name: target.name, wsBase, room, graph, signIn });
 }
 
 /** The LiveKit room shared by the prospect, MetaMate and the expert who joins. */

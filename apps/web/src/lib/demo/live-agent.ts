@@ -26,7 +26,12 @@ type PrepareWire =
 
 type PrepareResult = {
   graphId: string;
-  product: { displayName: string; category: string | null; businessPurpose: string | null };
+  product: {
+    displayName: string;
+    category: string | null;
+    businessPurpose: string | null;
+    signInRequired?: boolean;
+  };
   readiness: { demoReady: { name: string }[]; needsAssistance: { name: string }[] };
   exploration: { pages: number };
   timings: { totalMs: number };
@@ -95,7 +100,11 @@ export type LiveAgentOptions = {
    * its capability graph allows. Off: the original free browsing mode.
    */
   graph?: boolean;
+  /** A demo account for a product behind a login. Held in memory for this session only, never stored. */
+  signIn?: SignIn;
 };
+
+export type SignIn = { username: string; password: string };
 
 export class LiveDemoAgent implements DemoAgent {
   readonly kind = "live" as const;
@@ -288,7 +297,11 @@ export class LiveDemoAgent implements DemoAgent {
       const res = await fetch("/api/demo/prepare", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: this.opts.url, ...(this.opts.name ? { displayName: this.opts.name } : {}) }),
+        body: JSON.stringify({
+          url: this.opts.url,
+          ...(this.opts.name ? { displayName: this.opts.name } : {}),
+          ...(this.opts.signIn ? { signIn: this.opts.signIn } : {}),
+        }),
         signal: abort.signal,
       });
       if (!res.ok || !res.body) {

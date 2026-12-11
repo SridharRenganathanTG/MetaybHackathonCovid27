@@ -187,6 +187,8 @@ export interface StateSnapshot {
 }
 
 export interface ExplorationResult {
+  /** Present when the run signed in with a demo account first: where its login form was (never the credentials). */
+  signIn?: { loginUrl: string };
   session: {
     sessionId: string;
     startUrl: string;

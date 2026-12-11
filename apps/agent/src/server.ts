@@ -133,8 +133,18 @@ async function graphContext(graphId: string): Promise<GraphContext> {
 	const { category, businessPurpose, audience } = graph.product;
 	// Phase 8: a host authorised only for the preparation session needs this session's own egress credential.
 	const { credential } = await discovery.egressCredential(graphId);
+	// A product prepared behind a login: the demo signs in on screen with the same demo account. An API without
+	// sign-in support (404) means there is nothing to sign in with.
+	const signIn = await discovery
+		.signInCredential(graphId)
+		.then((r) => r.credential)
+		.catch((err: DiscoveryApiError) => {
+			if (err?.status === 404) return null;
+			throw err;
+		});
 	return {
 		...(credential ? { egress: credential } : {}),
+		...(signIn ? { signIn } : {}),
 		graphId,
 		productName: graph.product.displayName,
 		// What the analysis inferred the product is for, from the explored site; the only basis for describing it.
