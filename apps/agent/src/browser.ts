@@ -65,11 +65,12 @@ export async function openBrowser(egress?: EgressCredential) {
 		command: process.execPath,
 		// --isolated: in-memory profile, so several sessions don't fight over one profile dir.
 		// --codegen none: drop the generated-code echo from results; fewer tokens for the model.
-		// AGENT_EGRESS_PROXY_URL: every request (loopback included: Playwright forces <-loopback> through a proxy)
-		// goes through the discovery API's egress proxy, which applies its DNS-pinned IP policy, domain and port
-		// allowlists to each request and redirect hop. --block-service-workers keeps workers from bypassing it.
+		// Graph sessions (with an egress credential): every request (loopback included: Playwright forces <-loopback>
+		// through a proxy) goes through the discovery API's egress proxy, which applies its DNS-pinned IP policy, domain
+		// and port allowlists to each request and redirect hop. --block-service-workers keeps workers from bypassing it.
+		// Free sessions browse directly: the proxy refuses requests without a session credential, so they would time out.
 		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', `${VIEWPORT.width},${VIEWPORT.height}`, '--init-script', CURSOR_SCRIPT, '--config', config,
-			...(proxyUrl ? [...(proxy ? [] : ['--proxy-server', proxyUrl]), '--block-service-workers'] : []),
+			...(proxy ? ['--block-service-workers'] : []),
 			...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
 		stderr: 'inherit',
 	}));

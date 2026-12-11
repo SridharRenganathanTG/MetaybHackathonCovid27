@@ -16,6 +16,8 @@ export type AiProviderSettings =
 
 export interface IntelligenceConfig {
   provider: AiProviderSettings;
+  /** The other provider (Groq behind NVIDIA, or NVIDIA behind Groq) when its key is set; otherwise none. */
+  fallbackProvider: AiProviderSettings;
   requestTimeoutMs: number;
   maxConcurrency: number;
   maxRetries: number;
@@ -99,18 +101,24 @@ function providerSettings(values: z.infer<typeof schema>): AiProviderSettings {
   const baseUrl = baseUrlOf(values);
   const provider = values.AI_PROVIDER.trim().toLowerCase();
   if (!provider) return { kind: "none", reason: "AI_PROVIDER is not set." };
-  if (provider === "nvidia") {
-    // OpenAI-compatible endpoint; the base URL keeps its /v1 path.
-    const nvKey = values.NVIDIA_API_KEY.trim();
-    const nvModel = values.NVIDIA_MODEL.trim() || "thinkingmachines/inkling-2-mini";
-    if (!nvKey) return { kind: "none", reason: "NVIDIA_API_KEY is not set." };
-    const nvBase = values.NVIDIA_BASE_URL.trim() || "https://integrate.api.nvidia.com/v1";
-    if (!nvBase.startsWith("https://")) throw new IntelligenceConfigError("NVIDIA_BASE_URL must use https");
-    return { kind: "nvidia", apiKey: nvKey, model: nvModel, baseUrl: nvBase.replace(/\/+$/, "") };
-  }
+  if (provider === "nvidia") return nvidiaSettings(values);
   if (provider !== "groq") {
     return { kind: "none", reason: `AI_PROVIDER "${provider}" is not supported in this phase (supported: groq, nvidia).` };
   }
+  return groqSettings(values, baseUrl);
+}
+
+function nvidiaSettings(values: z.infer<typeof schema>): AiProviderSettings {
+  // OpenAI-compatible endpoint; the base URL keeps its /v1 path.
+  const nvKey = values.NVIDIA_API_KEY.trim();
+  const nvModel = values.NVIDIA_MODEL.trim() || "nvidia/nemotron-3.5-bolt-e4b";
+  if (!nvKey) return { kind: "none", reason: "NVIDIA_API_KEY is not set." };
+  const nvBase = values.NVIDIA_BASE_URL.trim() || "https://integrate.api.nvidia.com/v1";
+  if (!nvBase.startsWith("https://")) throw new IntelligenceConfigError("NVIDIA_BASE_URL must use https");
+  return { kind: "nvidia", apiKey: nvKey, model: nvModel, baseUrl: nvBase.replace(/\/+$/, "") };
+}
+
+function groqSettings(values: z.infer<typeof schema>, baseUrl: string): AiProviderSettings {
   const apiKey = values.GROQ_API_KEY.trim();
   const model = values.GROQ_MODEL.trim();
   if (!apiKey) return { kind: "none", reason: "GROQ_API_KEY is not set." };
@@ -130,8 +138,13 @@ export function loadIntelligenceConfig(env: NodeJS.ProcessEnv = process.env): In
   if (values.AI_MAX_REQUESTS_PER_SESSION < values.AI_MAX_REQUESTS_PER_ANALYSIS) {
     throw new IntelligenceConfigError("AI_MAX_REQUESTS_PER_SESSION must be at least AI_MAX_REQUESTS_PER_ANALYSIS");
   }
+  const provider = providerSettings(values);
   return {
-    provider: providerSettings(values),
+    provider,
+    fallbackProvider:
+      provider.kind === "nvidia" ? groqSettings(values, baseUrlOf(values))
+      : provider.kind === "groq" ? nvidiaSettings(values)
+      : { kind: "none", reason: "No fallback provider." },
     requestTimeoutMs: values.AI_REQUEST_TIMEOUT_MS,
     maxConcurrency: values.AI_MAX_CONCURRENCY,
     maxRetries: values.AI_MAX_RETRIES,
