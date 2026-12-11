@@ -26,6 +26,7 @@ import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
 import { loadProspect, rememberProspect, type Prospect } from "@/lib/demo/prospect";
 import { saveReport, type CallReport } from "@/lib/demo/report";
+import { takeSignIn } from "@/lib/demo/sign-in-handoff";
 import { TeammateCard } from "./teammate-card";
 
 type Caption = { speaker: Speaker; name: string; text: string; at: number };
@@ -627,7 +628,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
   const productName = product?.name ?? target?.name ?? "StockPilot";
 
-  if (!started) return <StartGate onStart={start} micSupported={true} target={target} prospect={prospect} />;
+  if (!started) return <StartGate sessionId={sessionId} onStart={start} micSupported={true} target={target} prospect={prospect} />;
 
   const statusText =
     status === "connecting"
@@ -817,11 +818,13 @@ function MonitorIcon() {
  * gives a guided walkthrough. One click starts it in full screen (browsers need a click for full screen and sound).
  */
 function StartGate({
+  sessionId,
   onStart,
   micSupported,
   target,
   prospect,
 }: {
+  sessionId: string;
   onStart: (withMic: boolean, url?: string, signIn?: SignIn) => void;
   micSupported: boolean;
   target: DemoTarget | null;
@@ -837,6 +840,16 @@ function StartGate({
   const [needsLogin, setNeedsLogin] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  // Entered in the "Start a demo" popup: shown as one line instead of asking again.
+  const [fromPopup, setFromPopup] = useState(false);
+  useEffect(() => {
+    const account = takeSignIn(sessionId);
+    if (!account) return;
+    setNeedsLogin(true);
+    setUsername(account.username);
+    setPassword(account.password);
+    setFromPopup(true);
+  }, [sessionId]);
 
   const live = target?.mode === "live";
   const defaultUrl = target?.url ?? "";
@@ -948,6 +961,20 @@ function StartGate({
         {live && (
           <div className="w-full text-left">
             {ready && error && <p className="mb-2 text-xs text-danger">{error}</p>}
+            {fromPopup ? (
+              <p className="mt-3 text-center text-sm text-muted">
+                MetaMate will sign in as <span className="font-medium text-fg">{username}</span>
+                {" · "}
+                <button
+                  type="button"
+                  onClick={() => setFromPopup(false)}
+                  className="cursor-pointer font-medium text-brand-light hover:underline"
+                >
+                  Change
+                </button>
+              </p>
+            ) : (
+            <>
             <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-muted">
               <input
                 type="checkbox"
@@ -1004,6 +1031,8 @@ function StartGate({
                   Use a demo account with sample data only. It&apos;s used only for this session and never stored.
                 </p>
               </div>
+            )}
+            </>
             )}
           </div>
         )}

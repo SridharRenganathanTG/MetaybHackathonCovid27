@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { rememberProspect, saveProspect } from "@/lib/demo/prospect";
+import { handOffSignIn } from "@/lib/demo/sign-in-handoff";
 import { nameFromUrl, normalizeUrl } from "@/lib/demo/url";
 
 /**
@@ -38,6 +39,9 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   // Step 1: how they want the demo. Step 2: their details.
   const [kind, setKind] = useState<"metamate" | "specialist" | null>(null);
+  // A demo account for products behind a login. Handed to the call page in this tab only.
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [account, setAccount] = useState({ username: "", password: "" });
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -54,8 +58,12 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
       window.location.assign("/demo/schedule?mode=assisted");
       return;
     }
+    if (needsLogin && (!account.username.trim() || !account.password)) {
+      return setError("Enter the demo account's username and password, or untick the login option.");
+    }
     const id = Date.now().toString(36);
     saveProspect(id, details);
+    if (needsLogin) handOffSignIn(id, { username: account.username.trim(), password: account.password });
     // A full page load (not a client-side push), so the open dialog can't leave the next page blocked.
     window.location.assign(
       `/demo/${id}?url=${encodeURIComponent(url)}&name=${encodeURIComponent(nameFromUrl(url))}&ready=1`,
@@ -190,9 +198,60 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
                     setForm({ ...form, url: e.target.value });
                     setError(null);
                   }}
-                  className={cn(input, error && "border-danger")}
+                  className={cn(input, error?.includes("website") && "border-danger")}
                 />
               </label>
+              {kind === "metamate" && (
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-muted sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={needsLogin}
+                    onChange={(e) => {
+                      setNeedsLogin(e.target.checked);
+                      setError(null);
+                    }}
+                    className="size-4 accent-[var(--color-brand)]"
+                  />
+                  This product needs a login
+                </label>
+              )}
+              {kind === "metamate" && needsLogin && (
+                <>
+                  <label>
+                    <span className="text-xs text-subtle">Demo username / email</span>
+                    <input
+                      required
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={200}
+                      value={account.username}
+                      onChange={(e) => {
+                        setAccount({ ...account, username: e.target.value });
+                        setError(null);
+                      }}
+                      className={input}
+                    />
+                  </label>
+                  <label>
+                    <span className="text-xs text-subtle">Demo password</span>
+                    <input
+                      required
+                      type="password"
+                      autoComplete="new-password"
+                      maxLength={200}
+                      value={account.password}
+                      onChange={(e) => {
+                        setAccount({ ...account, password: e.target.value });
+                        setError(null);
+                      }}
+                      className={input}
+                    />
+                  </label>
+                  <p className="-mt-1 text-xs text-subtle sm:col-span-2">
+                    Use a demo account with sample data only. It&apos;s used for this session and never stored.
+                  </p>
+                </>
+              )}
             </div>
 
             {error && <p className="-mt-2 text-sm text-danger">{error}</p>}
