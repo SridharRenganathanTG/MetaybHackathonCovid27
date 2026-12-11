@@ -11,7 +11,7 @@ import { z } from "zod";
  */
 
 export type AiProviderSettings =
-  | { kind: "groq"; apiKey: string; model: string; baseUrl: string }
+  | { kind: "groq" | "nvidia"; apiKey: string; model: string; baseUrl: string }
   | { kind: "none"; reason: string };
 
 export interface IntelligenceConfig {
@@ -53,6 +53,9 @@ const schema = z.object({
   GROQ_API_KEY: z.string().default(""),
   GROQ_MODEL: z.string().default(""),
   GROQ_BASE_URL: z.string().default(""),
+  NVIDIA_API_KEY: z.string().default(""),
+  NVIDIA_MODEL: z.string().default(""),
+  NVIDIA_BASE_URL: z.string().default(""),
   AI_REQUEST_TIMEOUT_MS: integer(30_000, 1_000, 120_000),
   AI_MAX_CONCURRENCY: integer(2, 1, 8),
   AI_MAX_RETRIES: integer(2, 0, 5),
@@ -96,8 +99,17 @@ function providerSettings(values: z.infer<typeof schema>): AiProviderSettings {
   const baseUrl = baseUrlOf(values);
   const provider = values.AI_PROVIDER.trim().toLowerCase();
   if (!provider) return { kind: "none", reason: "AI_PROVIDER is not set." };
+  if (provider === "nvidia") {
+    // OpenAI-compatible endpoint; the base URL keeps its /v1 path.
+    const nvKey = values.NVIDIA_API_KEY.trim();
+    const nvModel = values.NVIDIA_MODEL.trim() || "thinkingmachines/inkling-2-mini";
+    if (!nvKey) return { kind: "none", reason: "NVIDIA_API_KEY is not set." };
+    const nvBase = values.NVIDIA_BASE_URL.trim() || "https://integrate.api.nvidia.com/v1";
+    if (!nvBase.startsWith("https://")) throw new IntelligenceConfigError("NVIDIA_BASE_URL must use https");
+    return { kind: "nvidia", apiKey: nvKey, model: nvModel, baseUrl: nvBase.replace(/\/+$/, "") };
+  }
   if (provider !== "groq") {
-    return { kind: "none", reason: `AI_PROVIDER "${provider}" is not supported in this phase (supported: groq).` };
+    return { kind: "none", reason: `AI_PROVIDER "${provider}" is not supported in this phase (supported: groq, nvidia).` };
   }
   const apiKey = values.GROQ_API_KEY.trim();
   const model = values.GROQ_MODEL.trim();

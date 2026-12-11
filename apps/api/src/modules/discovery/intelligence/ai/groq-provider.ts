@@ -5,6 +5,7 @@ import {
   APIUserAbortError,
   Groq
 } from "groq-sdk";
+import OpenAI from "openai";
 import {
   AiProviderError,
   parseRetryAfter,
@@ -24,8 +25,10 @@ export class GroqProvider implements AiProvider {
   private readonly client: Groq;
   private modelVerifiedAt = 0;
 
-  constructor(private readonly settings: { apiKey: string; model: string; baseUrl: string }) {
-    this.client = new Groq({ apiKey: settings.apiKey, baseURL: settings.baseUrl, maxRetries: 0, timeout: 120_000 });
+  constructor(private readonly settings: { kind?: "groq" | "nvidia"; apiKey: string; model: string; baseUrl: string }) {
+    const options = { apiKey: settings.apiKey, baseURL: settings.baseUrl, maxRetries: 0, timeout: 120_000 };
+    // shortcut: NVIDIA goes through the openai SDK (same request/response shape), typed as Groq; give it its own class if the APIs drift.
+    this.client = settings.kind === "nvidia" ? (new OpenAI(options) as unknown as Groq) : new Groq(options);
   }
 
   get model(): string {
@@ -38,7 +41,7 @@ export class GroqProvider implements AiProvider {
       const list = await this.client.models.list({ timeout: 15_000, maxRetries: 0, ...(signal ? { signal } : {}) });
       const entry = list.data.find((model) => model.id === this.settings.model) as { id: string; active?: boolean } | undefined;
       if (!entry || entry.active === false) {
-        throw new AiProviderError("model_unavailable", "The configured GROQ_MODEL is not currently offered by Groq.");
+        throw new AiProviderError("model_unavailable", "The configured model is not currently offered by the AI provider.");
       }
       this.modelVerifiedAt = Date.now();
     } catch (error) {
@@ -96,10 +99,10 @@ export function reasoningOptions(model: string): { reasoning_effort?: "low" | "n
 
 function classify(error: unknown): AiProviderError {
   if (error instanceof AiProviderError) return error;
-  if (error instanceof APIConnectionTimeoutError) return new AiProviderError("timeout", "The AI provider did not respond in time.", { cause: error });
-  if (error instanceof APIUserAbortError) return new AiProviderError("cancelled", "The AI request was cancelled.", { cause: error });
-  if (error instanceof APIConnectionError) return new AiProviderError("unavailable", "The AI provider could not be reached.", { cause: error });
-  if (error instanceof APIError) {
+  if (error instanceof APIConnectionTimeoutError || error instanceof OpenAI.APIConnectionTimeoutError) return new AiProviderError("timeout", "The AI provider did not respond in time.", { cause: error });
+  if (error instanceof APIUserAbortError || error instanceof OpenAI.APIUserAbortError) return new AiProviderError("cancelled", "The AI request was cancelled.", { cause: error });
+  if (error instanceof APIConnectionError || error instanceof OpenAI.APIConnectionError) return new AiProviderError("unavailable", "The AI provider could not be reached.", { cause: error });
+  if (error instanceof APIError || error instanceof OpenAI.APIError) {
     const status = typeof error.status === "number" ? error.status : null;
     const headers = error.headers;
     const retryAfterMs =
