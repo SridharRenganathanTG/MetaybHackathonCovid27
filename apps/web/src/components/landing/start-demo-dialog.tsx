@@ -91,7 +91,7 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
         borderRadius: 32,
       }}
       // A frosted rim around the card, edged in the brand gradient
-      className="mm-dialog overflow-auto border border-transparent bg-[linear-gradient(rgb(255_255_255/0.55),rgb(255_255_255/0.55))_padding-box,linear-gradient(135deg,rgb(30_196_242/0.45),rgb(255_255_255/0.7)_45%,rgb(166_62_224/0.45))_border-box] p-2 text-left text-fg shadow-[0_40px_90px_-30px_rgb(20_20_60/0.45)] backdrop-blur-xl"
+      className="mm-dialog overflow-auto border border-transparent bg-[linear-gradient(rgb(255_255_255/0.55),rgb(255_255_255/0.55))_padding-box,linear-gradient(135deg,rgb(var(--mm-c1-rgb)/0.45),rgb(255_255_255/0.7)_45%,rgb(var(--mm-c3-rgb)/0.45))_border-box] p-2 text-left text-fg shadow-[0_40px_90px_-30px_rgb(20_20_60/0.45)] backdrop-blur-xl"
     >
       <form
         onSubmit={submit}
@@ -212,19 +212,7 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
                 />
               </label>
               <label className="sm:col-span-2">
-                <span className={cn(label, "flex items-center justify-between")}>
-                  Product website
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForm({ ...form, url: `${window.location.origin}/stockpilot/dashboard` });
-                      setError(null);
-                    }}
-                    className="cursor-pointer font-medium text-purple hover:underline"
-                  >
-                    Try our sample app
-                  </button>
-                </span>
+                <span className={label}>Product website</span>
                 <span className="relative block">
                   <svg
                     viewBox="0 0 24 24"
@@ -326,7 +314,7 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
               </button>
               <button
                 type="submit"
-                className="flex h-12 cursor-pointer items-center gap-2 rounded-xl bg-[linear-gradient(90deg,#1ec4f2,#5a6cf2_55%,#a63ee0)] px-6 text-base font-semibold text-white shadow-[0_12px_28px_-10px_rgb(90_108_242/0.7)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                className="flex h-12 cursor-pointer items-center gap-2 rounded-xl bg-[linear-gradient(90deg,var(--mm-c1),var(--mm-c2)_55%,var(--mm-c3))] px-6 text-base font-semibold text-white shadow-[0_12px_28px_-10px_rgb(var(--mm-c2-rgb)/0.7)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 {kind === "specialist" ? "Choose a time" : "Start demo"}
                 <svg
@@ -374,10 +362,10 @@ function Choice({
       type="button"
       onClick={onClick}
       className={cn(
-        "group flex w-full cursor-pointer items-center gap-5 rounded-[22px] border p-5 text-left shadow-[0_8px_24px_-14px_rgb(20_20_60/0.25)] transition hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-14px_rgb(90_108_242/0.45)] focus-visible:outline-2 focus-visible:outline-brand sm:p-6",
+        "group flex w-full cursor-pointer items-center gap-5 rounded-[22px] border p-5 text-left shadow-[0_8px_24px_-14px_rgb(20_20_60/0.25)] transition hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-14px_rgb(var(--mm-c2-rgb)/0.45)] focus-visible:outline-2 focus-visible:outline-brand sm:p-6",
         ai
-          ? "border-cyan/25 bg-[linear-gradient(120deg,#fff_30%,rgb(30_196_242/0.08))] hover:border-cyan/60"
-          : "border-purple/25 bg-[linear-gradient(120deg,#fff_30%,rgb(166_62_224/0.08))] hover:border-purple/60",
+          ? "border-cyan/25 bg-[linear-gradient(120deg,#fff_30%,rgb(var(--mm-c1-rgb)/0.08))] hover:border-cyan/60"
+          : "border-purple/25 bg-[linear-gradient(120deg,#fff_30%,rgb(var(--mm-c3-rgb)/0.08))] hover:border-purple/60",
       )}
     >
       <svg
@@ -392,8 +380,8 @@ function Choice({
       >
         <defs>
           <linearGradient id={`mm-ic-${tone}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor={ai ? "#a63ee0" : "#7c3aed"} />
-            <stop offset="1" stopColor="#1ec4f2" />
+            <stop offset="0" style={{ stopColor: ai ? "var(--mm-c3)" : "#7c3aed" }} />
+            <stop offset="1" style={{ stopColor: "var(--mm-c1)" }} />
           </linearGradient>
         </defs>
         {icon}

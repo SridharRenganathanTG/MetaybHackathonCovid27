@@ -2,37 +2,37 @@
 
 /*
  * MetaMate design tokens: light theme
- * White base, the logo's navy for text, and the logo gradient (cyan → blue → purple) for accents.
- * Cool gradient = MetaMate (the AI). Warm orange = a human teammate. Keep that rule everywhere.
+ * White base, deep wine for text, and the brand gradient (wine → red → orange) for accents.
+ * The wine → orange gradient = MetaMate (the AI). Violet = a human teammate. Keep that rule everywhere.
  */
 @theme {
   /* Surfaces: white at the back, faint lavender-grey as things come forward */
   --color-canvas: #ffffff;
-  --color-surface: #f7f8fd;
-  --color-surface-2: #eef0f9;
-  --color-surface-3: #e2e6f4;
+  --color-surface: #fbf7f6;
+  --color-surface-2: #f5edeb;
+  --color-surface-3: #ebe0dd;
 
   /* Borders */
-  --color-line: #e3e6f2;
-  --color-line-strong: #cdd3e7;
+  --color-line: #eee2df;
+  --color-line-strong: #ddcdc9;
 
   /* Text: the logo's navy. All three pass WCAG AA on white */
-  --color-fg: #14143c;
-  --color-muted: #4a5074;
-  --color-subtle: #676d8c;
+  --color-fg: #2b0b18;
+  --color-muted: #5b4850;
+  --color-subtle: #7b6870;
 
   /* Brand (MetaMate, the AI): the logo's cyan → blue → purple */
-  --color-brand: #5a6cf2;
-  --color-brand-hover: #4a5ae6;
+  --color-brand: #b3262f;
+  --color-brand-hover: #9c1f33;
   /* Brand-coloured text on white or tinted backgrounds (readable) */
-  --color-brand-light: #4651d4;
-  --color-brand-soft: rgb(90 108 242 / 0.1);
-  --color-cyan: #1ec4f2;
-  --color-purple: #a63ee0;
+  --color-brand-light: #9a1c3c;
+  --color-brand-soft: rgb(179 38 47 / 0.08);
+  --color-cyan: #7a1238;
+  --color-purple: #e2621b;
 
   /* A human teammate: warm orange, so people never get mixed up with the AI */
-  --color-human: #d9531e;
-  --color-human-soft: rgb(234 88 12 / 0.09);
+  --color-human: #7c3aed;
+  --color-human-soft: rgb(124 58 237 / 0.08);
 
   /* Status, dark enough to read on white */
   --color-success: #059669;
@@ -40,7 +40,7 @@
   --color-danger: #dc2626;
 
   --radius-card: 14px;
-  --shadow-glow: 0 10px 28px -10px rgb(90 108 242 / 0.55);
+  --shadow-glow: 0 10px 28px -10px rgb(179 38 47 / 0.45);
   --shadow-panel: 0 20px 50px -20px rgb(20 20 60 / 0.22), 0 2px 6px rgb(20 20 60 / 0.05);
 }
 
@@ -62,18 +62,33 @@
   }
 
   ::selection {
-    background: rgb(90 108 242 / 0.35);
+    background: rgb(179 38 47 / 0.25);
   }
+}
+
+:root {
+  /* The three brand colours (wine → red → orange), as variables so gradients can use them anywhere */
+  --mm-c1: #7a1238;
+  --mm-c2: #c0392b;
+  --mm-c3: #f47321;
+  --mm-c1-rgb: 122 18 56;
+  --mm-c2-rgb: 192 57 43;
+  --mm-c3-rgb: 244 115 33;
+}
+
+/* The logo image is drawn cyan → purple; a gradient map (in app/layout.tsx) recolours it to wine → orange */
+img[src*="metamate-mark"] {
+  filter: url(#mm-ember-map);
 }
 
 /* Brand gradient for buttons, the logo and key highlights */
 @utility bg-brand-gradient {
-  background-image: linear-gradient(135deg, #1ec4f2 0%, #5a6cf2 52%, #a63ee0 100%);
+  background-image: linear-gradient(135deg, var(--mm-c1) 0%, var(--mm-c2) 52%, var(--mm-c3) 100%);
 }
 
 /* Gradient text for one or two words of a headline, never whole paragraphs */
 @utility text-gradient {
-  background-image: linear-gradient(90deg, #0ba6dc 0%, #5a6cf2 50%, #a63ee0 100%);
+  background-image: linear-gradient(90deg, var(--mm-c1) 0%, var(--mm-c2) 50%, var(--mm-c3) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -82,26 +97,26 @@
 /* Soft logo-colour glows at the top of hero sections */
 @utility bg-hero-glow {
   background-image:
-    radial-gradient(55% 45% at 50% 0%, rgb(90 108 242 / 0.16) 0%, transparent 70%),
-    radial-gradient(38% 38% at 8% 4%, rgb(30 196 242 / 0.2) 0%, transparent 70%),
-    radial-gradient(38% 38% at 94% 6%, rgb(166 62 224 / 0.16) 0%, transparent 70%);
+    radial-gradient(55% 45% at 50% 0%, rgb(var(--mm-c2-rgb) / 0.16) 0%, transparent 70%),
+    radial-gradient(38% 38% at 8% 4%, rgb(var(--mm-c1-rgb) / 0.2) 0%, transparent 70%),
+    radial-gradient(38% 38% at 94% 6%, rgb(var(--mm-c3-rgb) / 0.16) 0%, transparent 70%);
 }
 
 /* Full-page background: white with the logo's three colours glowing from the corners */
 @utility bg-aurora {
   background-color: #ffffff;
   background-image:
-    radial-gradient(45% 50% at 0% 0%, rgb(30 196 242 / 0.18) 0%, transparent 70%),
-    radial-gradient(45% 50% at 100% 0%, rgb(166 62 224 / 0.15) 0%, transparent 70%),
-    radial-gradient(60% 45% at 50% 100%, rgb(90 108 242 / 0.12) 0%, transparent 70%),
-    linear-gradient(180deg, #ffffff 0%, #f6f7fe 100%);
+    radial-gradient(45% 50% at 0% 0%, rgb(var(--mm-c1-rgb) / 0.18) 0%, transparent 70%),
+    radial-gradient(45% 50% at 100% 0%, rgb(var(--mm-c3-rgb) / 0.15) 0%, transparent 70%),
+    radial-gradient(60% 45% at 50% 100%, rgb(var(--mm-c2-rgb) / 0.12) 0%, transparent 70%),
+    linear-gradient(180deg, #ffffff 0%, #fdf7f5 100%);
 }
 
 /* Faint grid behind hero sections */
 @utility bg-grid {
   background-image:
-    linear-gradient(to right, rgb(20 20 60 / 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(20 20 60 / 0.045) 1px, transparent 1px);
+    linear-gradient(to right, rgb(60 20 30 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(60 20 30 / 0.045) 1px, transparent 1px);
   background-size: 48px 48px;
 }
 

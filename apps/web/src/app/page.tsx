@@ -53,7 +53,7 @@ export default function Home() {
                   width={487}
                   height={318}
                   priority
-                  className="h-auto w-28 animate-[mm-float_6s_ease-in-out_1.2s_infinite] drop-shadow-[0_14px_24px_rgb(90_108_242/0.3)] sm:w-32"
+                  className="h-auto w-28 animate-[mm-float_6s_ease-in-out_1.2s_infinite] drop-shadow-[0_14px_24px_rgb(var(--mm-c2-rgb)/0.3)] sm:w-32"
                 />
               </div>
 
@@ -112,7 +112,7 @@ function DemoPreview() {
   // the conversation fills in and Vinayaka from Sales joins.
   return (
     <div className="relative mt-4 w-full max-w-5xl text-left select-none" aria-hidden="true">
-      <div className="absolute -inset-x-10 -top-10 -bottom-6 rounded-[40px] bg-[radial-gradient(50%_60%_at_20%_30%,rgb(30_196_242/0.22),transparent_70%),radial-gradient(50%_60%_at_85%_40%,rgb(166_62_224/0.2),transparent_70%)] blur-2xl" />
+      <div className="absolute -inset-x-10 -top-10 -bottom-6 rounded-[40px] bg-[radial-gradient(50%_60%_at_20%_30%,rgb(var(--mm-c1-rgb)/0.22),transparent_70%),radial-gradient(50%_60%_at_85%_40%,rgb(var(--mm-c3-rgb)/0.2),transparent_70%)] blur-2xl" />
 
       <div className="bg-aurora relative overflow-hidden rounded-2xl border border-line shadow-panel">
         {/* Header */}
@@ -201,7 +201,7 @@ function DemoPreview() {
                   <div className="relative min-w-0 flex-1 p-3">
                     <div className="text-sm font-semibold text-slate-900">Products</div>
                     <div className="text-[9px] text-slate-500">Stock across all 5 stores</div>
-                    <div className="relative mt-2 overflow-hidden rounded-md border border-slate-200 bg-white shadow-[0_0_0_2px_var(--color-brand),0_0_24px_2px_rgb(90_108_242/0.3)]">
+                    <div className="relative mt-2 overflow-hidden rounded-md border border-slate-200 bg-white shadow-[0_0_0_2px_var(--color-brand),0_0_24px_2px_rgb(var(--mm-c2-rgb)/0.3)]">
                       <table className="w-full text-left text-[10px]">
                         <thead className="bg-slate-50 text-[8px] text-slate-500 uppercase">
                           <tr>
@@ -242,7 +242,7 @@ function DemoPreview() {
                         <path
                           d="M4 3l7 17 2.5-7L21 10.5z"
                           fill="#fff"
-                          stroke="#14143c"
+                          stroke="#2b0b18"
                           strokeWidth="1.5"
                           strokeLinejoin="round"
                         />
@@ -262,7 +262,7 @@ function DemoPreview() {
             <div className="text-[11px] font-semibold">Call participants</div>
             <div className="grid grid-cols-3 gap-1.5">
               <MiniTile name="MetaMate" sub="Speaking">
-                <span className="flex size-8 items-center justify-center rounded-full bg-canvas shadow-[0_0_0_2px_#1ec4f2,0_0_0_4px_rgb(166_62_224/0.35)]">
+                <span className="flex size-8 items-center justify-center rounded-full bg-canvas shadow-[0_0_0_2px_var(--mm-c1),0_0_0_4px_rgb(var(--mm-c3-rgb)/0.35)]">
                   <LogoMark className="size-4" />
                 </span>
               </MiniTile>

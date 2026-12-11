@@ -320,7 +320,7 @@ function FeedbackCard({ feedback }: { feedback: NonNullable<CallReport["feedback
               <svg key={n} viewBox="0 0 24 24" className="size-4" aria-hidden="true">
                 <path
                   d="M12 3.2l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 16.6l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"
-                  fill={n <= feedback.rating ? "#5a6cf2" : "#dfe3ef"}
+                  style={{ fill: n <= feedback.rating ? "var(--mm-c2)" : "#dfe3ef" }}
                 />
               </svg>
             ))}

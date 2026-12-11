@@ -26,6 +26,8 @@ export function ScheduleForm() {
   useEffect(() => {
     const p = lastProspect();
     if (!p?.name || !p.email) return;
+    // No website yet: show the form so they can add it (it's required)
+    if (!p.url) return setForm((f) => ({ ...f, name: p.name, email: p.email, company: p.company }));
     setForm((f) => ({ ...f, name: p.name, email: p.email, company: p.company, productUrl: p.url ?? f.productUrl }));
     setKnown(true);
   }, []);
@@ -57,6 +59,10 @@ export function ScheduleForm() {
   async function book(e: React.FormEvent) {
     e.preventDefault();
     if (!start) return setError("Pick a time.");
+    if (!form.productUrl.trim()) {
+      setKnown(false);
+      return setError("Enter your product's website, like https://your-product.com");
+    }
     setBusy(true);
     setError(null);
     const res = await fetch("/api/bookings", {
@@ -87,7 +93,7 @@ export function ScheduleForm() {
           <ButtonLink
             href="/demo/scheduled"
             variant="secondary"
-            className="rounded-xl border-brand/20 bg-[linear-gradient(135deg,rgb(30_196_242/0.08),rgb(166_62_224/0.08))] font-medium"
+            className="rounded-xl border-brand/20 bg-[linear-gradient(135deg,rgb(var(--mm-c1-rgb)/0.08),rgb(var(--mm-c3-rgb)/0.08))] font-medium"
           >
             Scheduled demos
           </ButtonLink>
@@ -130,7 +136,7 @@ export function ScheduleForm() {
                   key={t.id}
                   title={t.name}
                   className="flex size-8 items-center justify-center rounded-full text-[11px] font-semibold text-white ring-2 ring-canvas"
-                  style={{ background: ["#5a6cf2", "#a63ee0", "#1ec4f2", "#7c3aed"][i % 4] }}
+                  style={{ background: ["var(--mm-c2)", "var(--mm-c3)", "var(--mm-c1)", "#7c3aed"][i % 4] }}
                 >
                   {t.name.slice(0, 2).toUpperCase()}
                 </span>
@@ -169,7 +175,7 @@ export function ScheduleForm() {
         </div>
 
         {/* When */}
-        <section className="rounded-[28px] border border-transparent bg-[linear-gradient(135deg,rgb(255_255_255/0.95),rgb(246_243_255/0.95))_padding-box,linear-gradient(135deg,rgb(30_196_242/0.55),rgb(166_62_224/0.5))_border-box] p-5 shadow-panel sm:p-7">
+        <section className="rounded-[28px] border border-transparent bg-[linear-gradient(135deg,rgb(255_255_255/0.95),rgb(246_243_255/0.95))_padding-box,linear-gradient(135deg,rgb(var(--mm-c1-rgb)/0.55),rgb(var(--mm-c3-rgb)/0.5))_border-box] p-5 shadow-panel sm:p-7">
           <h2 className="flex items-center gap-2.5 text-lg font-semibold">
             <svg
               viewBox="0 0 24 24"
@@ -204,7 +210,7 @@ export function ScheduleForm() {
                     className={cn(
                       "relative shrink-0 cursor-pointer rounded-xl border px-4 py-2.5 text-base transition",
                       d === shownDay
-                        ? "border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#1ec4f2,#a63ee0)_border-box] font-medium text-brand-light shadow-[0_6px_18px_-8px_rgb(90_108_242/0.6)]"
+                        ? "border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,var(--mm-c1),var(--mm-c3))_border-box] font-medium text-brand-light shadow-[0_6px_18px_-8px_rgb(var(--mm-c2-rgb)/0.6)]"
                         : "border-line bg-canvas text-fg hover:border-brand/50",
                     )}
                     style={
@@ -212,7 +218,7 @@ export function ScheduleForm() {
                         ? {
                             border: "2px solid transparent",
                             background:
-                              "linear-gradient(#fff,#fff) padding-box, linear-gradient(135deg,#1ec4f2,#a63ee0) border-box",
+                              "linear-gradient(#fff,#fff) padding-box, linear-gradient(135deg,var(--mm-c1),var(--mm-c3)) border-box",
                           }
                         : undefined
                     }
@@ -339,6 +345,7 @@ export function ScheduleForm() {
             <label>
               <span className="text-sm font-medium">Product website</span>
               <input
+                required
                 value={form.productUrl}
                 placeholder="https://your-product.com"
                 onChange={(e) => setForm({ ...form, productUrl: e.target.value })}
@@ -364,7 +371,7 @@ export function ScheduleForm() {
             <button
               type="submit"
               disabled={busy || !start}
-              className="flex h-14 cursor-pointer items-center gap-2.5 rounded-2xl bg-[linear-gradient(90deg,#1ec4f2,#5a6cf2_55%,#a63ee0)] px-8 text-lg font-semibold text-white shadow-[0_14px_30px_-12px_rgb(90_108_242/0.75)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex h-14 cursor-pointer items-center gap-2.5 rounded-2xl bg-[linear-gradient(90deg,var(--mm-c1),var(--mm-c2)_55%,var(--mm-c3))] px-8 text-lg font-semibold text-white shadow-[0_14px_30px_-12px_rgb(var(--mm-c2-rgb)/0.75)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy ? "Booking…" : "Confirm booking"}
               <svg
