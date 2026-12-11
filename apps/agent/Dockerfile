@@ -1,4 +1,4 @@
-# MetaMate agent: Node 26 plus Google Chrome, which Playwright MCP drives (one browser per live call).
+# MetaMate agent: Node 26 plus Chrome's headless shell, which Playwright MCP drives (one browser per live call).
 # Build from the repo root, where the lockfile is:   docker build -f apps/agent/Dockerfile .
 FROM node:26-bookworm
 WORKDIR /app
@@ -11,8 +11,10 @@ COPY apps/web/package.json apps/web/
 COPY apps/api/package.json apps/api/
 RUN npm ci --workspace=apps/agent --no-audit --no-fund
 
-# Google Chrome and the system libraries it needs (the agent's browser is the "chrome" channel).
-RUN npx playwright install --with-deps chrome
+# Chrome's headless shell (about half the memory of full Chrome) and its system libraries. MCP's own installer,
+# so the build matches the Playwright version MCP runs.
+RUN node node_modules/@playwright/mcp/cli.js install-browser --with-deps chromium-headless-shell
+ENV BROWSER_CHANNEL=chromium-headless-shell
 
 COPY apps/agent apps/agent
 WORKDIR /app/apps/agent
