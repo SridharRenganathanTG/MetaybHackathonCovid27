@@ -19,6 +19,8 @@ type Caption = { speaker: Speaker; name: string; text: string; at: number };
 
 const CONTROLS_HIDE_MS = 3000;
 const SPOTLIGHT_MS = 3500;
+// A person's speech fragments this close together read as one line in the transcript.
+const MERGE_LINE_MS = 15_000;
 
 export function CallRoom({ sessionId }: { sessionId: string }) {
   const [started, setStarted] = useState(false);
@@ -44,6 +46,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const [video, setVideo] = useState<MediaStream | null>(null);
   const [hearing, setHearing] = useState("");
   const [micOn, setMicOn] = useState(false);
+  // Whether the prospect was talking to MetaMate before a colleague joined, so their mic goes back after.
+  const micBeforeExpert = useRef(false);
+  // Lines transcribed from speech (not typed): only these get glued together when a person pauses mid-sentence.
+  const spokenLines = useRef(new Set<number>());
   const [errorText, setErrorText] = useState<string | null>(null);
   const [target, setTarget] = useState<DemoTarget | null>(null);
   // Once an expert joins: their video, and the prospect's own mic and camera on the call
@@ -76,9 +82,21 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const { speak, stopSpeaking } = speech;
 
   // Full history is kept for the call report; the screen only shows captions.
-  const addLine = useCallback((speaker: Speaker, name: string, text: string) => {
+  // Lines go in speaking order: a spoken line arrives only after its speaker finishes, so it can belong
+  // above lines that came in while they were still talking.
+  const addLine = useCallback((speaker: Speaker, name: string, text: string, spokenAt?: number) => {
     const id = ++lineId.current;
-    setLines((prev) => [...prev, { id, speaker, name, text, at: Date.now() }]);
+    const at = spokenAt ?? Date.now();
+    if (spokenAt !== undefined) spokenLines.current.add(id);
+    setLines((prev) => {
+      const i = prev.findLastIndex((l) => l.at <= at);
+      const before = prev[i];
+      // Speech recognition ends a turn at short pauses: glue a person's fragments back into one line.
+      if (before && spokenAt !== undefined && spokenLines.current.has(before.id) && before.speaker === speaker && before.name === name && at - before.at < MERGE_LINE_MS) {
+        return prev.map((l) => (l === before ? { ...l, text: `${l.text} ${text}` } : l));
+      }
+      return [...prev.slice(0, i + 1), { id, speaker, name, text, at }, ...prev.slice(i + 1)];
+    });
   }, []);
 
   const showCaption = useCallback((speaker: Speaker, name: string, text: string) => {
@@ -185,7 +203,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           break;
         case "prospect.said":
           setHearing("");
-          addLine("prospect", "You", e.text);
+          addLine("prospect", "You", e.text, e.at);
           showCaption("prospect", "You", e.text);
           break;
         case "handoff.requested":
@@ -234,7 +252,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           if (isLive) {
             // From now on the prospect talks to the expert: the mic goes to the call instead of to MetaMate.
             const a = agentRef.current;
-            setMicOn(false);
+            setMicOn((on) => {
+              micBeforeExpert.current ||= on;
+              return false;
+            });
             void a?.setMic?.(false);
             a?.setCallMic?.(true)
               .then(() => setCallMicOn(true))
@@ -259,9 +280,15 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           setJoinedAt(null);
           setCallMicOn(false);
           void agentRef.current?.setCallMic?.(false).catch(() => {});
+          // Back to a two-way call with MetaMate: it needs the mic again, or it can only answer typed messages.
+          if (isLive && micBeforeExpert.current) {
+            micBeforeExpert.current = false;
+            setMicOn(true);
+            void agentRef.current?.setMic?.(true);
+          }
           break;
         case "human.message":
-          addLine("human", e.name, e.text);
+          addLine("human", e.name, e.text, e.at);
           showCaption("human", e.name, e.text);
           break;
         case "session.ended":

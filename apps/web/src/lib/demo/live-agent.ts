@@ -15,22 +15,13 @@ import {
  * Sessions are created through our own /api/agent/sessions proxy, so the agent needs no CORS setup.
  */
 
-/**
- * Sent once the call opens, so MetaMate explores the product and starts the walkthrough by itself.
- * It is not shown to the prospect. Kept within the agent's per-turn budget (8 actions, ~60 s).
- */
-const intro = (name: string) =>
-  `You are giving a live product walkthrough of ${name} to a business decision-maker, not a developer. ` +
-  "Start with a one-line greeting as MetaMate, then explain briefly what this product does and the business problem it solves. " +
-  "Speak naturally: never read these instructions aloud or say things like 'in two sentences'. " +
-  "Then explore it for me: open its two or three most important sections one by one, and for each say in one plain sentence " +
-  "what it is and why it matters to the business (time saved, money, fewer mistakes). Avoid technical words. " +
-  "Finish by asking which part I'd like to go deeper on. I can interrupt you any time with questions.";
+// The worklet sends a frame every 80ms; this long without one means the mic died.
+const MIC_SILENT_MS = 3000;
 
 type AgentWireEvent =
   | { type: "frame"; data: string }
   | { type: "transcript"; text: string }
-  | { type: "user"; text: string }
+  | { type: "user"; text: string; startedMsAgo?: number }
   | { type: "stop_audio" }
   | { type: "say"; text: string; filler?: boolean }
   | { type: "action"; name: string; args: Record<string, unknown>; ok: boolean }
@@ -75,6 +66,9 @@ export class LiveDemoAgent implements DemoAgent {
   // Mic in
   private wantMic = false;
   private mic: { ctx: AudioContext; stream: MediaStream } | null = null;
+  private micGen = 0; // bumped by stopMic, so a start still in flight knows it was cancelled
+  private micFrameAt = 0;
+  private micWatch: ReturnType<typeof setInterval> | null = null;
 
   // Screen over LiveKit
   private lk: Room | null = null;
@@ -171,11 +165,8 @@ export class LiveDemoAgent implements DemoAgent {
       const ws = new WebSocket(`${this.opts.wsBase}/sessions/${body.sessionId}/voice`);
       ws.binaryType = "arraybuffer";
       this.ws = ws;
+      // The agent opens the call itself (greeting + first tour stop) as soon as this socket connects.
       ws.onopen = () => {
-        this.send({
-          type: "text",
-          text: intro(this.opts.name || "this product"),
-        });
         if (this.wantMic) void this.startMic();
       };
       ws.onmessage = (e) => {
@@ -201,7 +192,11 @@ export class LiveDemoAgent implements DemoAgent {
     return fetch("/api/agent/sessions", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: this.opts.url, ...(room ? { room } : {}) }),
+      body: JSON.stringify({
+        url: this.opts.url,
+        ...(this.opts.name ? { productMap: { productName: this.opts.name } } : {}),
+        ...(room ? { room } : {}),
+      }),
     });
   }
 
@@ -221,6 +216,21 @@ export class LiveDemoAgent implements DemoAgent {
 
       const room = new Room({ adaptiveStream: true, dynacast: true });
       this.lk = room;
+
+      // Everyone speaking in the call (the expert, and this prospect once their mic is in the call), transcribed
+      // by the agent (apps/agent/src/room-stt.ts). startedMsAgo puts each line in speaking order.
+      room.registerTextStreamHandler("metamate.transcript", async (reader) => {
+        let m: { identity?: string; name?: string; text?: string; startedMsAgo?: number };
+        try {
+          m = JSON.parse(await reader.readAll());
+        } catch {
+          return;
+        }
+        if (!m.text) return;
+        const at = Date.now() - (m.startedMsAgo ?? 0);
+        if (m.identity === room.localParticipant.identity) this.emit({ type: "prospect.said", text: m.text, at });
+        else this.emit({ type: "human.message", name: m.name || "Guest", text: m.text, at });
+      });
 
       const isScreen = (source: string, kind: string) =>
         source === Track.Source.ScreenShare && kind === Track.Kind.Video;
@@ -309,6 +319,7 @@ export class LiveDemoAgent implements DemoAgent {
     this.expertAudio.forEach((el) => el.remove());
     this.expertAudio = [];
     this.lkVideo = false;
+    if (this.micWatch) clearInterval(this.micWatch);
     this.stopMic();
     this.stopPlayback();
     this.ws?.close();
@@ -337,7 +348,7 @@ export class LiveDemoAgent implements DemoAgent {
         break;
       case "user":
         this.lastQuestion = ev.text;
-        this.emit({ type: "prospect.said", text: ev.text });
+        this.emit({ type: "prospect.said", text: ev.text, at: Date.now() - (ev.startedMsAgo ?? 0) });
         this.emit({ type: "agent.thinking" });
         break;
       case "stop_audio":
@@ -432,6 +443,7 @@ export class LiveDemoAgent implements DemoAgent {
 
   private async startMic() {
     if (this.mic) return;
+    const gen = ++this.micGen; // a second start, or a stop, while this one awaits wins over it
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -443,12 +455,28 @@ export class LiveDemoAgent implements DemoAgent {
       });
       const ctx = new AudioContext({ sampleRate: 16000 });
       await ctx.audioWorklet.addModule("/pcm-worklet.js");
+      if (gen !== this.micGen || !this.wantMic || this.mic) {
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => {});
+        return;
+      }
       const node = new AudioWorkletNode(ctx, "pcm-capture");
       node.port.onmessage = (e) => {
+        this.micFrameAt = Date.now();
         if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(e.data as ArrayBuffer);
       };
       ctx.createMediaStreamSource(stream).connect(node);
       this.mic = { ctx, stream };
+      this.micFrameAt = Date.now();
+      // A mic can die silently (headset switched, another app took it, audio suspended): no frames for a
+      // few seconds while it should be on means restart it, or MetaMate stops hearing while typing still works.
+      this.micWatch ??= setInterval(() => {
+        if (!this.wantMic || this.closed || this.ws?.readyState !== WebSocket.OPEN) return;
+        if (this.mic && Date.now() - this.micFrameAt < MIC_SILENT_MS) return;
+        console.warn("[MetaMate] microphone stopped sending audio; restarting it");
+        this.stopMic();
+        void this.startMic();
+      }, 1000);
     } catch (err) {
       this.wantMic = false;
       this.emit({
@@ -459,9 +487,11 @@ export class LiveDemoAgent implements DemoAgent {
   }
 
   private stopMic() {
+    this.micGen++;
     this.mic?.stream.getTracks().forEach((t) => t.stop());
     void this.mic?.ctx.close().catch(() => {});
     this.mic = null;
+    this.emit({ type: "prospect.hearing", text: "" }); // a sentence cut off here won't finish: drop its live text
   }
 }
 

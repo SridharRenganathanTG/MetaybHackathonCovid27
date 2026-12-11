@@ -1,10 +1,16 @@
 import { z } from "zod";
+import { agentHeaders } from "@/lib/access";
 import { toBrief, type HandoffBrief } from "@/lib/demo/brief";
 import { departments } from "@/lib/demo/types";
 
-// Briefs live in this server's memory for the length of the event (kept across hot reloads in dev).
-const store: Map<string, HandoffBrief> = ((globalThis as { __mmBriefs?: Map<string, HandoffBrief> }).__mmBriefs ??=
-  new Map());
+// Briefs are kept by the agent, the one long-lived process: on Vercel each request may hit a different
+// serverless instance, so this app's memory can't hold them.
+const AGENT_URL = process.env.AGENT_URL ?? "http://localhost:4100";
+const agentBrief = (sessionId: string, init?: RequestInit) =>
+  fetch(`${AGENT_URL}/briefs/${encodeURIComponent(sessionId)}`, {
+    ...init,
+    headers: { "content-type": "application/json", ...agentHeaders() },
+  });
 
 const idSchema = z.string().regex(/^[\w-]{1,64}$/);
 const bodySchema = z.object({
@@ -20,8 +26,10 @@ const bodySchema = z.object({
 /** The brief for the expert's invite page. */
 export async function GET(_req: Request, ctx: RouteContext<"/api/briefs/[sessionId]">) {
   const { sessionId } = await ctx.params;
-  const brief = idSchema.safeParse(sessionId).success ? store.get(sessionId) : undefined;
-  return brief ? Response.json(brief) : Response.json({ error: "No brief yet" }, { status: 404 });
+  if (!idSchema.safeParse(sessionId).success) return Response.json({ error: "No brief yet" }, { status: 404 });
+  const res = await agentBrief(sessionId).catch(() => null);
+  if (!res?.ok) return Response.json({ error: "No brief yet" }, { status: 404 });
+  return Response.json((await res.json()) as HandoffBrief);
 }
 
 /** Saved by the prospect's call page when MetaMate asks for a person. */
@@ -30,8 +38,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/briefs/[session
   if (!idSchema.safeParse(sessionId).success) return Response.json({ error: "Bad session id" }, { status: 400 });
   const body = bodySchema.safeParse(await req.json().catch(() => null));
   if (!body.success) return Response.json({ error: z.prettifyError(body.error) }, { status: 400 });
-  if (store.size > 500) store.delete(store.keys().next().value!);
   const brief = toBrief(sessionId, body.data as Parameters<typeof toBrief>[1]);
-  store.set(sessionId, brief);
+  const saved = await agentBrief(sessionId, { method: "POST", body: JSON.stringify(brief) }).catch(() => null);
+  if (!saved?.ok) return Response.json({ error: "Could not save the brief" }, { status: 502 });
   return Response.json(brief, { status: 201 });
 }

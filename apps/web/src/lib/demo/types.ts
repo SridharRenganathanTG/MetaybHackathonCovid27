@@ -37,8 +37,8 @@ export type DemoEvent =
   | { type: "screen.video"; stream: MediaStream | null }
   /** What the prospect is saying right now, before they finish (live agent only). */
   | { type: "prospect.hearing"; text: string }
-  /** The prospect finished speaking (live agent only). */
-  | { type: "prospect.said"; text: string }
+  /** The prospect finished speaking (live agent only). at: when they started, for speaking order. */
+  | { type: "prospect.said"; text: string; at?: number }
   | {
       type: "handoff.requested";
       department: Department;
@@ -51,7 +51,8 @@ export type DemoEvent =
   | { type: "human.video"; stream: MediaStream | null }
   | { type: "human.speaking"; speaking: boolean }
   | { type: "human.left" }
-  | { type: "human.message"; name: string; text: string }
+  /** at: when they started speaking (live: transcribed from the call), for speaking order. */
+  | { type: "human.message"; name: string; text: string; at?: number }
   | { type: "session.ended" };
 
 /**

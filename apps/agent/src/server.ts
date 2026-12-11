@@ -9,6 +9,7 @@ import { PUBLIC_WEB_URL } from './calendar.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
+import { PASSCODE_HEADER, passcodeOk } from './guards.ts';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 // Diagnostics: everything (Deepgram sockets, TTS, LLM calls, LiveKit frames) shares this one thread.
@@ -41,14 +42,36 @@ const MessageBody = z.object({ text: z.string().trim().min(1).max(2000) });
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 // Agent console for watching and chatting with the agent: open http://localhost:PORT/
-app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+// Not served once DEMO_PASSCODE is set (a public deployment): it would be an open door around the passcode.
+if (!process.env.DEMO_PASSCODE) app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+app.get('/health', (_req, res) => void res.json({ ok: true, sessions: sessions.size }));
+// Starting a session and briefs need the passcode (sent by the web app's server). Everything under
+// /sessions/<id> needs the session id instead: a random UUID only the page that started it knows.
+const needPasscode: express.RequestHandler = (req, res, next) =>
+	passcodeOk(req.get(PASSCODE_HEADER)) ? next() : void res.status(401).json({ error: 'Passcode required' });
 app.use((req, res, next) => {
 	const t = Date.now();
 	res.on('finish', () => log(logId(req), res.statusCode >= 400 ? 'http.failed' : 'http', { method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - t }));
 	next();
 });
 
-app.post('/sessions', async (req, res) => {
+// Expert briefs, keyed by the call's id. Kept here because the agent is the one long-lived process: the web
+// app may run as serverless functions that share no memory.
+const briefs = new Map<string, unknown>();
+const BriefId = z.string().regex(/^[\w-]{1,64}$/);
+app.post('/briefs/:id', needPasscode, (req, res) => {
+	const id = BriefId.safeParse(req.params.id);
+	if (!id.success || JSON.stringify(req.body ?? null).length > 20_000) return void res.status(400).json({ error: 'Bad brief' });
+	if (briefs.size >= 500) briefs.delete(briefs.keys().next().value!);
+	briefs.set(id.data, req.body);
+	res.status(201).json(req.body);
+});
+app.get('/briefs/:id', needPasscode, (req, res) => {
+	const brief = briefs.get(req.params.id);
+	return void (brief ? res.json(brief) : res.status(404).json({ error: 'No brief yet' }));
+});
+
+app.post('/sessions', needPasscode, async (req, res) => {
 	const body = StartBody.safeParse(req.body);
 	if (!body.success) return res.status(400).json({ error: z.prettifyError(body.error) });
 	const session = await DemoSession.start(body.data.url, body.data.productMap);
@@ -137,6 +160,10 @@ const server = app.listen(port, (err) => {
 
 // Voice: one WebSocket per session at /sessions/:id/voice (see voice.ts for the protocol).
 const wss = new WebSocketServer({ noServer: true });
+// A page that closes or reloads without "End call" would leave its Chrome, screencast and LiveKit publisher
+// running forever, slowing every other call. End a session once no page has been connected for this long.
+const ABANDONED_MS = 60_000;
+const voiceClients = new Map<string, { open: number; reap?: NodeJS.Timeout }>();
 server.on('upgrade', (req, socket, head) => {
 	const id = /^\/sessions\/([^/]+)\/voice$/.exec(new URL(req.url ?? '', 'http://x').pathname)?.[1];
 	const session = id && sessions.get(id);
@@ -145,9 +172,23 @@ server.on('upgrade', (req, socket, head) => {
 		return;
 	}
 	wss.handleUpgrade(req, socket, head, (ws) => {
+		const c = voiceClients.get(session.id) ?? { open: 0 };
+		voiceClients.set(session.id, c);
+		clearTimeout(c.reap);
+		c.open++;
 		// Skip frames while the console is behind (slow link), so the view stays live instead of lagging.
 		const stop = watchScreen(() => session.cdpPort, (data) => ws.readyState === ws.OPEN && ws.bufferedAmount < 1_000_000 && ws.send(JSON.stringify({ type: 'frame', data })));
-		ws.on('close', stop);
+		ws.on('close', () => {
+			stop();
+			if (--c.open) return;
+			c.reap = setTimeout(() => {
+				voiceClients.delete(session.id);
+				if (sessions.get(session.id) !== session) return; // already ended
+				log(session.id, 'session.abandoned', { idleMs: ABANDONED_MS });
+				sessions.delete(session.id);
+				void session.close().catch((err) => log(session.id, 'session.close_failed', errInfo(err)));
+			}, ABANDONED_MS);
+		});
 		attachVoice(ws, session);
 	});
 });

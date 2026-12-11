@@ -1,7 +1,7 @@
 // Puts the agent into a LiveKit call: its browser goes out as a screen share, and the call chat
 // (topic 'lk.chat', what @livekit/components-react uses) becomes the way to tell it what to do.
 import {
-	LocalVideoTrack, Room, TrackPublishOptions, TrackSource,
+	AudioFrame, AudioSource, LocalAudioTrack, LocalVideoTrack, Room, TrackPublishOptions, TrackSource,
 	VideoBufferType, VideoFrame, VideoSource,
 } from '@livekit/rtc-node';
 import { Worker } from 'node:worker_threads';
@@ -9,6 +9,8 @@ import { z } from 'zod';
 import { watchScreen } from './screencast.ts';
 import { VIEWPORT } from './viewport.ts';
 import { errInfo, log } from './log.ts';
+import { PASSCODE_HEADER } from './guards.ts';
+import { transcribeRoom, type Heard } from './room-stt.ts';
 
 const CHAT_TOPIC = 'lk.chat';
 const WIDTH = VIEWPORT.width;
@@ -16,6 +18,8 @@ const HEIGHT = VIEWPORT.height;
 // Screencast only sends frames when the page changes; resend the last one so late joiners see something.
 const KEEPALIVE_MS = 1000;
 const STATS_MS = 10_000;
+const VOICE_RATE = 24_000; // what voice.ts gets from Deepgram TTS
+const VOICE_FRAME = VOICE_RATE / 10; // 100ms
 const WEB_URL = process.env.WEB_URL ?? 'http://localhost:3000';
 const TokenResponse = z.object({ token: z.string().min(1), serverUrl: z.url() });
 
@@ -81,7 +85,9 @@ export function publishScreen(id: string, cdpPort: () => number | undefined, sou
 
 export async function joinCall(id: string, roomName: string, cdpPort: () => number | undefined, onChat: OnChat) {
 	// Same token endpoint the web app uses, so the agent needs no LiveKit secrets of its own.
-	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`);
+	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`, {
+		headers: process.env.DEMO_PASSCODE ? { [PASSCODE_HEADER]: process.env.DEMO_PASSCODE } : {},
+	});
 	const body = TokenResponse.safeParse(await res.json().catch(() => null));
 	if (!res.ok || !body.success) throw new Error(`Could not get a LiveKit token from ${WEB_URL} (HTTP ${res.status})`);
 
@@ -94,17 +100,49 @@ export async function joinCall(id: string, roomName: string, cdpPort: () => numb
 	await room.localParticipant!.publishTrack(track, new TrackPublishOptions({ source: TrackSource.SOURCE_SCREENSHARE }));
 	const stopScreen = publishScreen(id, cdpPort, source);
 
+	// MetaMate's voice, for everyone else in the room (a colleague who joins). The prospect's page skips this
+	// track: it already plays the same speech from the voice socket.
+	const voice = new AudioSource(VOICE_RATE, 1);
+	await room.localParticipant!.publishTrack(
+		LocalAudioTrack.createAudioTrack('metamate-voice', voice),
+		new TrackPublishOptions({ source: TrackSource.SOURCE_MICROPHONE }),
+	);
+	let voiceQueue = Promise.resolve();
+	let voiceGen = 0; // bumped on barge-in, so chunks already queued are dropped
+
 	room.registerTextStreamHandler(CHAT_TOPIC, async (reader, { identity }) => {
 		const text = (await reader.readAll()).trim();
 		if (text) onChat(text, identity);
 	});
 
-	return {
+	const call = {
+		/** Set by the voice layer: what people in the call are saying (see room-stt.ts). */
+		onHeard: undefined as ((h: Heard) => void) | undefined,
 		say: (text: string) => room.localParticipant!.sendText(text, { topic: CHAT_TOPIC }).then(() => {}),
+		/** 24 kHz mono 16-bit PCM, even length (whole samples). Paced into the room at real time. */
+		speak(pcm: Buffer) {
+			const gen = voiceGen;
+			const samples = new Int16Array(new Uint8Array(pcm).buffer); // copy: Int16Array needs an aligned buffer
+			voiceQueue = voiceQueue.then(async () => {
+				// captureFrame waits while its 1s queue is full; feed at most 100ms per frame so one chunk always fits.
+				for (let i = 0; i < samples.length && gen === voiceGen; i += VOICE_FRAME) {
+					const part = samples.subarray(i, i + VOICE_FRAME);
+					await voice.captureFrame(new AudioFrame(part, VOICE_RATE, 1, part.length));
+				}
+			}).catch((e) => log(id, 'call.voice_failed', errInfo(e)));
+		},
+		stopSpeaking() {
+			voiceGen++;
+			voice.clearQueue();
+		},
 		async close() {
 			stopScreen();
-			await source.close().catch(() => {});
+			stopStt();
+			voiceGen++;
+			await Promise.all([source.close(), voice.close()]).catch(() => {});
 			await room.disconnect();
 		},
 	};
+	const stopStt = transcribeRoom(id, room, (h) => call.onHeard?.(h));
+	return call;
 }
