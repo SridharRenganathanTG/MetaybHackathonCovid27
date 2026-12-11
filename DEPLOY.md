@@ -29,11 +29,12 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
    - the build: `apps/agent/Dockerfile`, with the repo root as context;
    - the health check: `/health`;
    - redeploys only when `apps/agent/**` changes.
-3. Under **Settings → Networking**, click **Generate Domain**. You get `https://<agent>.up.railway.app`.
+3. Under **Settings → Networking**, click **Generate Domain** and enter **4100** as the target port. You get `https://<agent>.up.railway.app`.
 4. Set these **Variables**:
 
    | Variable | Value |
    |---|---|
+   | `PORT` | `4100`, the same as the domain's target port |
    | `DEMO_PASSCODE` | the shared passcode |
    | `WEB_URL` | `https://<web>.vercel.app` (from step 2) |
    | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_FALLBACK_MODEL` | as in `apps/.env` |
@@ -42,7 +43,7 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
    | `AGENT_ALLOW_ANY_SITE` | optional, `0` keeps the agent on the demo's own site |
 
    Don't set:
-   - `AGENT_PORT`, because Railway injects `PORT` and the agent uses it;
+   - `AGENT_PORT`, because `PORT` above already sets the port;
    - `BROWSER_HEADLESS`, because there's no screen in the container;
    - the Google Calendar variables, because they need a local credentials file, so booking stays off.
 
