@@ -101,5 +101,5 @@ The API (`apps/api`: clients, bookings, conversations, admin) runs as a second R
 
 ## Limits
 - **One agent replica.** Sessions live in memory, so don't scale Railway past 1.
-- **Railway trial:** $5 of credit for 30 days and a 1 GB memory cap. Each call runs its own Chrome, so plan on about one call at a time. The Hobby plan removes the cap.
+- **Railway trial:** $5 of credit for 30 days and a 1 GB memory cap. Each call runs its own browser (Chrome's headless shell): about 400 MB for the whole agent during a call, so two calls fit at a time. The Hobby plan removes the cap.
 - **Briefs** (the handoff notes between prospect and expert) live in the agent's memory and are lost on redeploy.
