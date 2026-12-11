@@ -1,13 +1,17 @@
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { z } from "zod";
-import { AdminShell, Loading, LoginForm } from "@/components/admin/shell";
-import { adminFetch, Booking, Client, Demo, ist } from "@/lib/admin";
+import { AdminShell, Loading, LoginForm, Rating } from "@/components/admin/shell";
+import { Badge } from "@/components/ui/badge";
+import { adminFetch, Booking, Client, Demo, FeedbackList, ist } from "@/lib/admin";
 import { cn } from "@/lib/cn";
 
-const tabs = { clients: "Clients", schedules: "Schedules", demos: "Demos" } as const;
+const tabs = { clients: "Clients", schedules: "Schedules", demos: "Demos", feedback: "Feedback" } as const;
 type Tab = keyof typeof tabs;
-const Query = z.object({ tab: z.enum(["clients", "schedules", "demos"]).catch("clients"), wrong: z.string().optional().catch("1") });
+const Query = z.object({
+  tab: z.enum(["clients", "schedules", "demos", "feedback"]).catch("clients"),
+  wrong: z.string().optional().catch("1"),
+});
 
 /** Admin: every client, scheduled demo and recorded call, read from the API. */
 export default function AdminPage({ searchParams }: PageProps<"/admin">) {
@@ -22,8 +26,8 @@ export default function AdminPage({ searchParams }: PageProps<"/admin">) {
 }
 
 async function Dashboard({ tab, wrong }: { tab: Tab; wrong: boolean }) {
-  const table =
-    tab === "clients" ? await clientsTable() : tab === "schedules" ? await schedulesTable() : await demosTable();
+  const views = { clients: clientsTable, schedules: schedulesTable, demos: demosTable, feedback: feedbackView };
+  const table = await views[tab]();
   if (!table) return <LoginForm wrong={wrong} />;
   return (
     <AdminShell>
@@ -85,7 +89,7 @@ async function demosTable() {
   if (!rows) return null;
   return (
     <Table
-      head={["When", "Client", "Email", "Company", "Product", "Messages", "Last activity", ""]}
+      head={["When", "Client", "Email", "Company", "Product", "Messages", "Rating", "Last activity", ""]}
       rows={rows.map((d) => [
         ist(d.createdAt ?? d.lastMessageAt),
         d.name,
@@ -93,10 +97,94 @@ async function demosTable() {
         d.company,
         <ProductCell key="p" name={d.productName} url={d.productUrl} />,
         d.messages,
+        d.rating ? <Rating key="r" value={d.rating} /> : null,
         ist(d.lastMessageAt),
         <DemoLink key="l" id={d.id} label="View" />,
       ])}
     />
+  );
+}
+
+/** How prospects rated their demos: headline numbers, the spread of ratings, what they picked, and every response. */
+async function feedbackView() {
+  const data = await adminFetch("/feedback", FeedbackList);
+  if (!data) return null;
+  const { summary: s, rows } = data;
+  const most = Math.max(1, ...s.ratings);
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Stat label="Average rating" value={s.average === null ? "—" : `${s.average.toFixed(1)} / 5`} />
+        <Stat label="Responses" value={String(s.responses)} />
+        <Stat label="Response rate" value={`${Math.round(s.responseRate * 100)}%`} note={`of ${s.demos} demos`} />
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Box title="Ratings">
+          <ul className="flex flex-col gap-2">
+            {[5, 4, 3, 2, 1].map((n) => {
+              const count = s.ratings[n - 1]!;
+              return (
+                <li key={n} className="flex items-center gap-3 text-sm">
+                  <span className="w-8 text-subtle">{n} ★</span>
+                  <span className="h-2.5 flex-1 rounded-full bg-surface-3">
+                    <span
+                      className={cn("block h-full rounded-full", n >= 4 ? "bg-success" : n <= 2 ? "bg-danger" : "bg-warning")}
+                      style={{ width: `${(count / most) * 100}%` }}
+                    />
+                  </span>
+                  <span className="w-8 text-right text-fg tabular-nums">{count}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </Box>
+        <Box title="What they picked">
+          {s.tags.length ? (
+            <div className="flex flex-wrap gap-2">
+              {s.tags.map((t) => (
+                <Badge key={t.tag} tone={t.good ? "success" : "danger"}>
+                  {t.tag} · {t.count}
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted">No quick picks yet.</p>
+          )}
+        </Box>
+      </div>
+      <Table
+        head={["When", "Client", "Company", "Product", "Rating", "Picked", "Comment", ""]}
+        rows={rows.map((f) => [
+          ist(f.at),
+          f.name || f.email,
+          f.company,
+          f.productName,
+          <Rating key="r" value={f.rating} />,
+          f.tags.join(", "),
+          f.comment && <span className="block max-w-md whitespace-pre-wrap">{f.comment}</span>,
+          <DemoLink key="l" id={f.demoId} label="View" />,
+        ])}
+      />
+    </div>
+  );
+}
+
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="rounded-2xl border border-line bg-surface-2 p-5">
+      <p className="text-xs text-subtle">{label}</p>
+      <p className="mt-1 text-2xl font-semibold text-fg tabular-nums">{value}</p>
+      {note && <p className="text-xs text-subtle">{note}</p>}
+    </div>
+  );
+}
+
+function Box({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-line bg-surface-2 p-5">
+      <h2 className="text-sm font-semibold text-fg">{title}</h2>
+      {children}
+    </section>
   );
 }
 

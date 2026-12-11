@@ -14,7 +14,7 @@ import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
 import { loadProspect, rememberProspect, type Prospect } from "@/lib/demo/prospect";
 import { badTags, goodTags, saveFeedback, saveReport, type CallReport } from "@/lib/demo/report";
-import { recordDemo, recordLine } from "@/lib/demo/record";
+import { recordDemo, recordFeedback, recordLine, type LineKind } from "@/lib/demo/record";
 import { TeammateCard } from "./teammate-card";
 
 type Caption = { speaker: Speaker; name: string; text: string; at: number };
@@ -97,11 +97,12 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   // Full history is kept for the call report; the screen only shows captions.
   // Lines go in speaking order: a spoken line arrives only after its speaker finishes, so it can belong
   // above lines that came in while they were still talking.
-  const addLine = useCallback((speaker: Speaker, name: string, text: string, spokenAt?: number) => {
+  // record: saved as a structured row (kind + meta) so the admin report can rebuild handoffs and joins.
+  const addLine = useCallback((speaker: Speaker, name: string, text: string, spokenAt?: number, record?: { kind: LineKind; meta: Record<string, unknown> }) => {
     const id = ++lineId.current;
     const at = spokenAt ?? Date.now();
     if (spokenAt !== undefined) spokenLines.current.add(id);
-    recordLine(sessionId, { speaker, name, text, at });
+    recordLine(sessionId, { speaker, name, text, at, ...record });
     setLines((prev) => {
       const i = prev.findLastIndex((l) => l.at <= at);
       const before = prev[i];
@@ -259,7 +260,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
               callStartedAt: briefFacts.current.startedAt || undefined,
             }),
           }).catch(() => {});
-          addLine("system", "", `Bringing in ${e.department}${e.briefing ? `: ${e.briefing}` : ""}`);
+          addLine("system", "", `Bringing in ${e.department}${e.briefing ? `: ${e.briefing}` : ""}`, undefined, {
+            kind: "handoff",
+            meta: { department: e.department, reason: e.reason, question: e.question },
+          });
           break;
         case "human.joined":
           handoffLog.current = {
@@ -293,7 +297,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
               .catch((err: Error) => showError(`Couldn't share your mic: ${err.message}`));
           }
           setJoinedAt(Date.now());
-          addLine("system", "", `${e.name} (${e.role}) joined`);
+          addLine("system", "", `${e.name} (${e.role}) joined`, undefined, {
+            kind: "human_joined",
+            meta: { name: e.name, role: e.role },
+          });
           break;
         case "human.video":
           setExpertVideo(e.stream);
@@ -340,7 +347,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (!ended || reportSaved.current || !startedAt) return;
     reportSaved.current = true;
-    recordLine(sessionId, { speaker: "system", kind: "session_ended", text: "Call ended" });
+    recordLine(sessionId, { speaker: "system", kind: "session_ended", text: "Call ended", meta: { shown } });
     saveReport({
       sessionId,
       product: target?.name ?? "StockPilot",
@@ -890,12 +897,9 @@ function EndedOverlay({ sessionId, lines, product }: { sessionId: string; lines:
   const words = ["", "Poor", "Not great", "Okay", "Good", "Excellent"];
 
   function send() {
-    saveFeedback(sessionId, {
-      rating,
-      tags: tags.filter((t) => options.includes(t)),
-      comment: comment.trim(),
-      at: Date.now(),
-    });
+    const feedback = { rating, tags: tags.filter((t) => options.includes(t)), comment: comment.trim(), at: Date.now() };
+    saveFeedback(sessionId, feedback); // for the prospect's own report page
+    recordFeedback(sessionId, feedback); // for the admin dashboard
     setDone("sent");
   }
 

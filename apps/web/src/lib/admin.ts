@@ -49,6 +49,28 @@ export const Demo = z.object({
   createdAt: time,
   messages: z.coerce.number(),
   lastMessageAt: time,
+  rating: z.number().nullish(),
+});
+
+export const Feedback = z.object({
+  rating: z.number(),
+  tags: z.array(z.string()),
+  comment: z.string(),
+  at: z.string(),
+});
+
+export const FeedbackList = z.object({
+  summary: z.object({
+    responses: z.number(),
+    demos: z.number(),
+    responseRate: z.number(),
+    average: z.number().nullable(),
+    ratings: z.array(z.number()).length(5),
+    tags: z.array(z.object({ tag: z.string(), count: z.number(), good: z.boolean() })),
+  }),
+  rows: z.array(
+    Feedback.extend({ demoId: z.string(), name: text, email: text, company: text, productName: text }),
+  ),
 });
 
 export const Message = z.object({
@@ -57,13 +79,15 @@ export const Message = z.object({
   name: text,
   kind: z.enum(["message", "handoff", "human_joined", "session_ended"]),
   text: z.string(),
+  meta: z.record(z.string(), z.unknown()).nullish(),
   at: z.string(),
 });
 
 export const DemoDetail = z.object({
-  demo: Demo.omit({ messages: true, lastMessageAt: true }).nullable(),
+  demo: Demo.omit({ messages: true, lastMessageAt: true, rating: true }).nullable(),
   booking: Booking.nullable(),
   messages: z.array(Message),
+  feedback: Feedback.nullable(),
 });
 
 /**

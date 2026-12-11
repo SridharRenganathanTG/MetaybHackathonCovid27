@@ -67,6 +67,20 @@ export function LoginForm({ wrong }: { wrong?: boolean }) {
   );
 }
 
+/** A 1-5 rating as colored text plus stars, e.g. "4 ★★★★☆". */
+export function Rating({ value }: { value: number }) {
+  const tone = value >= 4 ? "text-success" : value <= 2 ? "text-danger" : "text-warning";
+  return (
+    <span className="whitespace-nowrap" aria-label={`${value} out of 5`}>
+      <span className={`font-semibold ${tone}`}>{value}</span>{" "}
+      <span className="tracking-tight text-brand" aria-hidden="true">
+        {"★".repeat(value)}
+        <span className="text-line-strong">{"★".repeat(5 - value)}</span>
+      </span>
+    </span>
+  );
+}
+
 export function Loading() {
   return (
     <div className="flex h-dvh items-center justify-center gap-3 text-muted">
