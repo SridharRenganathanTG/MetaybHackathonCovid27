@@ -38,8 +38,8 @@ export type DemoEvent =
   | { type: "screen.video"; stream: MediaStream | null }
   /** What the prospect is saying right now, before they finish (live agent only). */
   | { type: "prospect.hearing"; text: string }
-  /** The prospect finished speaking (live agent only). */
-  | { type: "prospect.said"; text: string }
+  /** The prospect finished speaking (live agent only). at: when they started, for speaking order. */
+  | { type: "prospect.said"; text: string; at?: number }
   /** Graph mode: the discovery API is preparing the product (explore → analyze → graph). */
   | { type: "prep.stage"; stage: PrepStage; status: "started" | "completed"; ms?: number }
   /** Graph mode: the product is prepared; the summary comes from the discovery API, not the model. */
@@ -50,12 +50,16 @@ export type DemoEvent =
   | { type: "workflow.step"; workflowId: string; stepId: string; sequence: number; stepType: string; status: StepStatus; capabilityName: string | null; detail?: string }
   | { type: "workflow.finished"; workflowId: string; outcome: string; verified: string[]; failed: string[]; skipped: string[]; escalations: number; ms: number }
   | { type: "handoff.requested"; department: Department; reason: string; question: string; briefing?: string; escalationId?: string }
+  /** Live: reported by the agent from LiveKit's own join event for an escalation's expert identity. */
   | { type: "human.joined"; name: string; role: string }
   /** Phase 7: the expert handed the call back to MetaMate, or left the room. */
   | { type: "human.left"; name: string; why: "left" | "handed_back" }
-  /** Phase 7: the expert's camera, from LiveKit (null when it stops). */
+  /** The expert's camera, from LiveKit (null when it stops). */
   | { type: "human.video"; stream: MediaStream | null }
-  | { type: "human.message"; name: string; text: string }
+  /** The expert is speaking in the call (LiveKit active speakers). */
+  | { type: "human.speaking"; speaking: boolean }
+  /** at: when they started speaking (live: transcribed from the call), for speaking order. */
+  | { type: "human.message"; name: string; text: string; at?: number }
   | { type: "session.ended" };
 
 /**
@@ -73,6 +77,10 @@ export interface DemoAgent {
   setMic?(on: boolean): Promise<void>;
   /** Live only: mute MetaMate's voice on this page. */
   setMuted?(muted: boolean): void;
+  /** Live only, with an expert on the call: let them hear the prospect. */
+  setCallMic?(on: boolean): Promise<void>;
+  /** Live only: publish the prospect's camera to the call. Returns the self-view stream. */
+  setCamera?(on: boolean): Promise<MediaStream | null>;
 }
 
 export type Speaker = "agent" | "prospect" | "human" | "system";

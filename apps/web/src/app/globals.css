@@ -116,6 +116,15 @@
 }
 
 /* Teammate card entering from the right */
+@keyframes mm-caption {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes mm-slide-in {
   from {
     opacity: 0;
@@ -124,5 +133,152 @@
   to {
     opacity: 1;
     transform: translateX(0);
+  }
+}
+
+/* Landing hero: logo grows in from small and slightly above; text rises in after it */
+@keyframes mm-logo-in {
+  from {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.45);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mm-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+/* Silk waves slide by half their width (one full repeat), so the loop is seamless */
+@keyframes mm-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-1440px);
+  }
+}
+
+@keyframes mm-twinkle {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+}
+
+@utility mm-rise {
+  animation: mm-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-rise,
+  .mm-logo {
+    animation: none !important;
+  }
+}
+
+/* Landing header: clear over the hero, frosted glass after ~100px of scrolling (no JS) */
+.mm-header {
+  background: rgb(255 255 255 / 0.72);
+  backdrop-filter: blur(14px);
+  border-color: var(--color-line);
+}
+@supports (animation-timeline: scroll()) {
+  .mm-header {
+    animation: mm-header-glass linear both;
+    animation-timeline: scroll();
+    animation-range: 0 120px;
+  }
+}
+@keyframes mm-header-glass {
+  from {
+    background: rgb(255 255 255 / 0);
+    backdrop-filter: blur(0);
+    border-color: transparent;
+  }
+  to {
+    background: rgb(255 255 255 / 0.72);
+    backdrop-filter: blur(14px);
+    border-color: var(--color-line);
+  }
+}
+
+/* Landing preview: skeleton shimmer while the "page loads", then content; loops */
+.mm-skel {
+  background: linear-gradient(90deg, #e9ecf5 25%, #f6f7fb 50%, #e9ecf5 75%);
+  background-size: 200% 100%;
+  animation: mm-shimmer 1.2s linear infinite;
+}
+@keyframes mm-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+/* Visible for the first ~2.5 s of each 12 s loop, then fades out */
+@keyframes mm-skel-out {
+  0%,
+  18% {
+    opacity: 1;
+  }
+  24%,
+  96% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+/* Hidden while loading, then fades in and stays until the loop restarts */
+@keyframes mm-line {
+  0%,
+  24% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  30%,
+  94% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mm-skel,
+  [class*="mm-skel-out"],
+  [class*="mm-line"] {
+    animation: none !important;
+  }
+  [class*="mm-skel-out"] {
+    opacity: 0;
   }
 }

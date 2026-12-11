@@ -7,10 +7,23 @@ import { WebSocketServer } from 'ws';
 import { DemoSession, type GraphContext } from './agent.ts';
 import { discovery, DiscoveryApiError } from './discovery-client.ts';
 import { joinCall } from './livekit.ts';
+import { PUBLIC_WEB_URL } from './calendar.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
 import { createEscalation, dropEscalations, escalationOfIdentity, findEscalation, getEscalation, openEscalations } from './escalations.ts';
+import { PASSCODE_HEADER, passcodeOk } from './guards.ts';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+
+// Diagnostics: everything (Deepgram sockets, TTS, LLM calls, LiveKit frames) shares this one thread.
+// If it stalls, the agent looks frozen and deaf, so log any 5s window whose worst stall tops 100ms.
+const loopDelay = monitorEventLoopDelay({ resolution: 10 });
+loopDelay.enable();
+setInterval(() => {
+	const maxMs = Math.round(loopDelay.max / 1e6);
+	if (maxMs > 100) log('server', 'perf.loop_lag', { maxMs, p99Ms: Math.round(loopDelay.percentile(99) / 1e6), meanMs: Math.round(loopDelay.mean / 1e6), sessions: sessions.size });
+	loopDelay.reset();
+}, 5000).unref();
 
 // shortcut: sessions live in memory on this machine (one headed browser each); move to a worker registry if we scale past one box.
 const sessions = new Map<string, DemoSession>();
@@ -96,9 +109,14 @@ const MessageBody = z.object({ text: z.string().trim().min(1).max(2000) });
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 // Agent console for watching and chatting with the agent (http://localhost:PORT/). It talks to the API
-// without credentials, so it is only served when explicitly enabled for local debugging.
-if (process.env.AGENT_CONSOLE === '1') app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+// without credentials, so it is only served when explicitly enabled for local debugging, and never once
+// DEMO_PASSCODE is set (a public deployment): it would be an open door around the passcode.
+if (process.env.AGENT_CONSOLE === '1' && !process.env.DEMO_PASSCODE) app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
 app.get('/health', (_req, res) => void res.json({ ok: true, sessions: sessions.size }));
+// Starting a session and briefs also need the shared passcode of a public deployment (sent by the web app's
+// server), on top of the service secret. Everything under /sessions/<id> also needs that session's token.
+const needPasscode: express.RequestHandler = (req, res, next) =>
+	passcodeOk(req.get(PASSCODE_HEADER)) ? next() : void res.status(401).json({ error: 'Passcode required' });
 app.use((req, res, next) => {
 	const t = Date.now();
 	res.on('finish', () => log(logId(req), res.statusCode >= 400 ? 'http.failed' : 'http', { method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - t }));
@@ -106,6 +124,7 @@ app.use((req, res, next) => {
 });
 app.use('/sessions', requireService);
 app.use('/escalations', requireService);
+app.use('/briefs', requireService);
 
 /** The graph's product and entry URL, from the discovery API (server-owned, never from the client). */
 async function graphContext(graphId: string): Promise<GraphContext> {
@@ -125,7 +144,23 @@ async function graphContext(graphId: string): Promise<GraphContext> {
 	};
 }
 
-app.post('/sessions', async (req, res) => {
+// Expert briefs, keyed by the call's id. Kept here because the agent is the one long-lived process: the web
+// app may run as serverless functions that share no memory.
+const briefs = new Map<string, unknown>();
+const BriefId = z.string().regex(/^[\w-]{1,64}$/);
+app.post('/briefs/:id', needPasscode, (req, res) => {
+	const id = BriefId.safeParse(req.params.id);
+	if (!id.success || JSON.stringify(req.body ?? null).length > 20_000) return void res.status(400).json({ error: 'Bad brief' });
+	if (briefs.size >= 500) briefs.delete(briefs.keys().next().value!);
+	briefs.set(id.data, req.body);
+	res.status(201).json(req.body);
+});
+app.get('/briefs/:id', needPasscode, (req, res) => {
+	const brief = briefs.get(req.params.id);
+	return void (brief ? res.json(brief) : res.status(404).json({ error: 'No brief yet' }));
+});
+
+app.post('/sessions', needPasscode, async (req, res) => {
 	const body = StartBody.safeParse(req.body);
 	if (!body.success) return res.status(400).json({ error: z.prettifyError(body.error) });
 	if (sessions.size >= MAX_SESSIONS) return res.status(503).json({ error: 'MetaMate is busy with other demos. Try again in a few minutes.' });
@@ -154,13 +189,22 @@ app.post('/sessions', async (req, res) => {
 	sessions.set(session.id, session);
 	const token = randomBytes(24).toString('base64url');
 	sessionTokens.set(session.id, token);
+	// The web app names rooms demo-<its session id>, and its join page is /join/<that id> (team colleagues).
+	if (body.data.room?.startsWith('demo-')) session.joinLink = `${PUBLIC_WEB_URL}/join/${body.data.room.slice('demo-'.length)}`;
 	if (body.data.room) {
 		try {
 			const room = body.data.room;
-			session.call = await joinCall(room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from), (event, who) => onParticipant(session, event, who));
+			session.call = await joinCall(session.id, room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from), (event, who) => onParticipant(session, event, who));
 			sessionRooms.set(session.id, room);
 			// An escalation in a call can be joined by an expert (escalations.ts).
-			session.onEscalated = (e) => createEscalation({ sessionId: session.id, room, ...e, evidence: session.evidence() }).escalation.escalationId;
+			// The team's invite opens the call's join page with this escalation's key, so the expert may publish
+			// camera and microphone (/api/token checks the key with GET /escalations/:id).
+			session.onEscalated = (e) => {
+				const { escalation, key } = createEscalation({ sessionId: session.id, room, ...e, evidence: session.evidence() });
+				const auth = new URLSearchParams({ expert: escalation.escalationId, key });
+				const inviteLink = session.joinLink ? `${session.joinLink}#${auth}` : `${PUBLIC_WEB_URL}/expert/${escalation.escalationId}#key=${key}`;
+				return { escalationId: escalation.escalationId, inviteLink };
+			};
 			log(session.id, 'call.joined', { room });
 		} catch (err) {
 			log(session.id, 'call.join_failed', { room: body.data.room, ...errInfo(err) });
@@ -202,7 +246,9 @@ async function chatTurn(session: DemoSession, text: string, from: string) {
 	try {
 		const r = await session.ask(text, (e) => {
 			if (e.type === 'say' && !e.filler) void say(e.text);
-			if (e.type === 'escalate') void say(`Requesting a ${e.department} colleague: ${e.reason}`);
+			// A request only: nobody has joined until LiveKit reports it (onParticipant).
+			if (e.type === 'escalate') void say(`Requesting a ${e.department} colleague: ${e.reason}${e.joinLink ? `\nJoin the call: ${e.joinLink}` : ''}`);
+			if (e.type === 'meeting') void say(`Follow-up call booked for ${e.start}; the invite went to ${e.email}.${e.meetLink ? ` Meet link: ${e.meetLink}` : ''}`);
 		});
 		if (r.stopped !== 'interrupted' && r.message && r.message !== r.narration.at(-1)) await say(r.message);
 	} catch (err) {
@@ -283,7 +329,9 @@ const server = app.listen(port, (err) => {
 
 // Voice: one WebSocket per session at /sessions/:id/voice?token=<session token> (see voice.ts for the protocol).
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
-// Sessions whose page had a voice socket end this long after the last one closes (unless one reconnects).
+// A page that closes or reloads without "End call" would leave its Chrome, screencast and LiveKit publisher
+// running, slowing every other call. Sessions whose page had a voice socket end this long after the last one
+// closes (unless one reconnects); endSession also revokes the session's egress credential.
 const ORPHAN_MS = num(process.env.AGENT_SESSION_ORPHAN_MS, 60_000);
 const voiceSockets = new Map<string, number>();
 const orphanTimers = new Map<string, NodeJS.Timeout>();

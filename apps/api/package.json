@@ -9,27 +9,33 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "typecheck:test": "tsc -p tsconfig.test.json",
-    "test": "node --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\"",
+    "db:push": "drizzle-kit push",
+    "db:generate": "drizzle-kit generate",
+    "test": "node --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\" \"src/**/*.test.ts\"",
     "test:live": "node --env-file-if-exists=.env --import tsx --test --test-concurrency=1 test/live/groq.live.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^20.19.43",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
     "cors": "^2.8.6",
-    "dotenv": "^17.4.2",
+    "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
     "groq-sdk": "^1.6.0",
-    "helmet": "^8.3.1",
+    "helmet": "^9.0.0",
+    "openai": "^7.72.0",
+    "pg": "^8.23.1",
     "playwright": "^1.65.2",
     "zod": "^4.6.7"
   }

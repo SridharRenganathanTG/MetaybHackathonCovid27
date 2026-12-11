@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { VIEWPORT } from './viewport.ts';
 
 // Paints a visible agent cursor in every page; see cursor.js.
 const CURSOR_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'cursor.js');
@@ -46,7 +47,14 @@ export async function openBrowser(egress?: EgressCredential) {
 	// the command line, so the secret does not appear in the process list. The file is owner-only and removed
 	// once the browser has started. Chromium answers the proxy's 407 challenge with it.
 	const proxy = proxyUrl && egress ? { server: proxyUrl, username: egress.username, password: egress.password } : undefined;
-	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args: [`--remote-debugging-port=${cdpPort}`], ...(proxy ? { proxy } : {}) } } }), { mode: 0o600 });
+	const args = [
+		`--remote-debugging-port=${cdpPort}`,
+		// Containers have a tiny /dev/shm; Chrome then crashes on big pages unless it uses /tmp.
+		'--disable-dev-shm-usage',
+		// Chrome refuses to start as root (the usual container user) with its sandbox on.
+		...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+	];
+	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args, ...(proxy ? { proxy } : {}) } } }), { mode: 0o600 });
 
 	const client = new Client({ name: 'metamate', version: '0.1.0' });
 	await client.connect(new StdioClientTransport({
@@ -56,7 +64,7 @@ export async function openBrowser(egress?: EgressCredential) {
 		// AGENT_EGRESS_PROXY_URL: every request (loopback included: Playwright forces <-loopback> through a proxy)
 		// goes through the discovery API's egress proxy, which applies its DNS-pinned IP policy, domain and port
 		// allowlists to each request and redirect hop. --block-service-workers keeps workers from bypassing it.
-		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', '1280,800', '--init-script', CURSOR_SCRIPT, '--config', config,
+		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', `${VIEWPORT.width},${VIEWPORT.height}`, '--init-script', CURSOR_SCRIPT, '--config', config,
 			...(proxyUrl ? [...(proxy ? [] : ['--proxy-server', proxyUrl]), '--block-service-workers'] : []),
 			...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
 		stderr: 'inherit',

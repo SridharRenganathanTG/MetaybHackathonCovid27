@@ -16,24 +16,8 @@ import {
  * Sessions are created through our own /api/agent/sessions proxy, so the agent needs no CORS setup.
  */
 
-/**
- * Sent once the call opens, so MetaMate explores the product and starts the walkthrough by itself.
- * It is not shown to the prospect. Kept within the agent's per-turn budget (8 actions, ~60 s).
- */
-const intro = (name: string) =>
-  `You are giving a live product walkthrough of ${name} to a business decision-maker, not a developer. ` +
-  "Greet me in one short sentence as MetaMate. In two sentences, say what this product does and the business problem it solves. " +
-  "Then explore it for me: open its two or three most important sections one by one, and for each say in one plain sentence " +
-  "what it is and why it matters to the business (time saved, money, fewer mistakes). Avoid technical words. " +
-  "Finish by asking which part I'd like to go deeper on. I can interrupt you any time with questions.";
-
-/**
- * Graph mode: the product is already prepared, so MetaMate only greets and asks what to show.
- * The demo itself starts from the prospect's own requirement (spoken or typed), planned from the graph.
- */
-const graphIntro = (name: string) =>
-  `Greet me in one short sentence as MetaMate. In two sentences, using only the product data you were given, say what ${name} ` +
-  "does and who it is for. Then ask what I would like to see. Do not start a demo yet.";
+// The worklet sends a frame every 80ms; this long without one means the mic died.
+const MIC_SILENT_MS = 3000;
 
 type PrepareWire =
   | { type: "stage"; stage: PrepStage; status: "started" | "completed"; ms?: number }
@@ -51,12 +35,12 @@ type PrepareResult = {
 type AgentWireEvent =
   | { type: "frame"; data: string }
   | { type: "transcript"; text: string }
-  | { type: "user"; text: string }
+  | { type: "user"; text: string; startedMsAgo?: number }
   | { type: "stop_audio" }
   /** source "workflow": narration of a step whose page check passed (apps/agent/src/executor.ts). */
   | { type: "say"; text: string; filler?: boolean; source?: "workflow"; stepId?: string }
   | { type: "action"; name: string; args: Record<string, unknown>; ok: boolean }
-  | { type: "escalate"; department: string; reason: string; briefing: string; escalationId?: string }
+  | { type: "escalate"; department: string; reason: string; briefing: string; escalationId?: string; joinLink?: string }
   | {
       type: "workflow.planned";
       workflowId: string;
@@ -137,10 +121,15 @@ export class LiveDemoAgent implements DemoAgent {
   // Mic in
   private wantMic = false;
   private mic: { ctx: AudioContext; stream: MediaStream } | null = null;
+  private micGen = 0; // bumped by stopMic, so a start still in flight knows it was cancelled
+  private micFrameAt = 0;
+  private micWatch: ReturnType<typeof setInterval> | null = null;
 
   // Screen over LiveKit
   private lk: Room | null = null;
   private lkVideo = false; // once LiveKit video plays, the WebSocket frames are ignored
+  private department: Department = "sales";
+  private expertAudio: HTMLMediaElement[] = [];
 
   constructor(private opts: LiveAgentOptions) {}
 
@@ -169,6 +158,25 @@ export class LiveDemoAgent implements DemoAgent {
     if (this.ws?.readyState === WebSocket.OPEN) await this.startMic();
   }
 
+  /** With an expert on the call: let them hear the prospect (published to the LiveKit room). */
+  async setCallMic(on: boolean) {
+    if (!this.lk) throw new Error("The call isn't connected");
+    await this.lk.localParticipant.setMicrophoneEnabled(on, {
+      echoCancellation: true,
+      noiseSuppression: true,
+    });
+  }
+
+  /** The prospect's camera, published to the room. Returns the local stream for the self view. */
+  async setCamera(on: boolean): Promise<MediaStream | null> {
+    if (!this.lk) throw new Error("The call isn't connected");
+    const pub = await this.lk.localParticipant.setCameraEnabled(on, {
+      resolution: { width: 640, height: 360 },
+    });
+    const track = on ? pub?.track?.mediaStreamTrack : undefined;
+    return track ? new MediaStream([track]) : null;
+  }
+
   setMuted(muted: boolean) {
     if (this.gain) this.gain.gain.value = muted ? 0 : 1;
   }
@@ -185,19 +193,20 @@ export class LiveDemoAgent implements DemoAgent {
       void this.out.resume();
 
       // Graph mode: prepare the product once per call (React may connect twice in development).
-      let name = this.opts.name || "this product";
       if (this.opts.graph && !this.graphId) {
         const prepared = await this.prepare(gen);
         if (!prepared) return; // closed, superseded or failed (the failure is already shown)
         this.graphId = prepared.graphId;
-        name = prepared.product.displayName || name;
       }
 
       let room = this.opts.room;
       let res = await this.startSession(room);
       if (!res.ok && room && res.status !== 404) {
         // The agent couldn't join LiveKit (keys, network…): run the demo anyway, screen over the WebSocket.
-        this.emit({ type: "agent.error", message: "LiveKit is unavailable, so MetaMate's screen comes directly from the agent." });
+        this.emit({
+          type: "agent.error",
+          message: "LiveKit is unavailable, so MetaMate's screen comes directly from the agent.",
+        });
         room = undefined;
         res = await this.startSession(undefined);
       }
@@ -219,8 +228,9 @@ export class LiveDemoAgent implements DemoAgent {
       );
       ws.binaryType = "arraybuffer";
       this.ws = ws;
+      // The agent opens the call itself as soon as this socket connects: a greeting and the first tour stop,
+      // or in graph mode a greeting from the prepared product's summary and a question about what to show.
       ws.onopen = () => {
-        this.send({ type: "text", text: this.graphId ? graphIntro(name) : intro(name) });
         if (this.wantMic) void this.startMic();
       };
       ws.onmessage = (e) => {
@@ -229,7 +239,11 @@ export class LiveDemoAgent implements DemoAgent {
       };
       ws.onclose = () => {
         this.stopMic();
-        if (!this.closed) this.emit({ type: "agent.error", message: "Lost the connection to MetaMate." });
+        if (!this.closed)
+          this.emit({
+            type: "agent.error",
+            message: "Lost the connection to MetaMate.",
+          });
       };
 
       if (room) void this.joinLiveKit(room, gen);
@@ -244,6 +258,7 @@ export class LiveDemoAgent implements DemoAgent {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         url: this.opts.url,
+        ...(this.opts.name ? { productMap: { productName: this.opts.name } } : {}),
         ...(room ? { room } : {}),
         ...(this.graphId ? { graphId: this.graphId } : {}),
       }),
@@ -346,30 +361,67 @@ export class LiveDemoAgent implements DemoAgent {
       const room = new Room({ adaptiveStream: true, dynacast: true });
       this.lk = room;
 
-      const isScreen = (source: string, kind: string) => source === Track.Source.ScreenShare && kind === Track.Kind.Video;
+      // Everyone speaking in the call (the expert, and this prospect once their mic is in the call), transcribed
+      // by the agent (apps/agent/src/room-stt.ts). startedMsAgo puts each line in speaking order.
+      room.registerTextStreamHandler("metamate.transcript", async (reader) => {
+        let m: { identity?: string; name?: string; text?: string; startedMsAgo?: number };
+        try {
+          m = JSON.parse(await reader.readAll());
+        } catch {
+          return;
+        }
+        if (!m.text) return;
+        const at = Date.now() - (m.startedMsAgo ?? 0);
+        if (m.identity === room.localParticipant.identity) this.emit({ type: "prospect.said", text: m.text, at });
+        else this.emit({ type: "human.message", name: m.name || "Guest", text: m.text, at });
+      });
+
+      const isScreen = (source: string, kind: string) =>
+        source === Track.Source.ScreenShare && kind === Track.Kind.Video;
       const show = (track: { mediaStreamTrack: MediaStreamTrack }) => {
         this.lkVideo = true;
-        this.emit({ type: "screen.video", stream: new MediaStream([track.mediaStreamTrack]) });
+        this.emit({
+          type: "screen.video",
+          stream: new MediaStream([track.mediaStreamTrack]),
+        });
       };
       const hide = () => {
         this.lkVideo = false;
         this.emit({ type: "screen.video", stream: null });
       };
 
+      // An expert is a participant whose LiveKit identity /api/token minted for a valid escalation key
+      // ("expert:" prefix, reserved for that). A display name proves nothing. Whether an expert has joined
+      // is announced by the agent (human.joined / human.left events), which checks the escalation too.
+      const isExpert = (p: { identity: string }) => p.identity.startsWith("expert:");
+
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-        if (isScreen(publication.source, track.kind)) show(track);
-        // Phase 7: an expert's camera and voice (identities minted by /api/token for an escalation key).
-        if (participant.identity.startsWith("expert:")) {
-          if (track.kind === Track.Kind.Video) this.emit({ type: "human.video", stream: new MediaStream([track.mediaStreamTrack]) });
-          if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach());
+        if (isScreen(publication.source, track.kind)) return show(track);
+        if (!isExpert(participant)) return;
+        if (track.kind === Track.Kind.Video && publication.source === Track.Source.Camera) {
+          this.emit({
+            type: "human.video",
+            stream: new MediaStream([track.mediaStreamTrack]),
+          });
+        } else if (track.kind === Track.Kind.Audio) {
+          // The expert's voice: play it on this page.
+          const el = track.attach();
+          el.style.display = "none";
+          document.body.appendChild(el);
+          this.expertAudio.push(el);
         }
       });
       room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
-        if (isScreen(publication.source, track.kind)) hide();
-        if (participant.identity.startsWith("expert:")) {
-          if (track.kind === Track.Kind.Video) this.emit({ type: "human.video", stream: null });
-          track.detach().forEach((el) => el.remove());
-        }
+        if (isScreen(publication.source, track.kind)) return hide();
+        if (!isExpert(participant)) return;
+        if (track.kind === Track.Kind.Video) this.emit({ type: "human.video", stream: null });
+        else track.detach().forEach((el) => el.remove());
+      });
+      room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+        this.emit({
+          type: "human.speaking",
+          speaking: speakers.some(isExpert),
+        });
       });
       room.on(RoomEvent.Disconnected, () => {
         if (this.lkVideo) hide();
@@ -399,7 +451,10 @@ export class LiveDemoAgent implements DemoAgent {
     this.prepAbort = null;
     void this.lk?.disconnect();
     this.lk = null;
+    this.expertAudio.forEach((el) => el.remove());
+    this.expertAudio = [];
     this.lkVideo = false;
+    if (this.micWatch) clearInterval(this.micWatch);
     this.stopMic();
     this.stopPlayback();
     this.ws?.close();
@@ -426,7 +481,7 @@ export class LiveDemoAgent implements DemoAgent {
         break;
       case "user":
         this.lastQuestion = ev.text;
-        this.emit({ type: "prospect.said", text: ev.text });
+        this.emit({ type: "prospect.said", text: ev.text, at: Date.now() - (ev.startedMsAgo ?? 0) });
         this.emit({ type: "agent.thinking" });
         break;
       case "stop_audio":
@@ -436,9 +491,14 @@ export class LiveDemoAgent implements DemoAgent {
         this.emit({ type: "agent.message", text: ev.text, verified: ev.source === "workflow" });
         break;
       case "action":
-        this.emit({ type: "agent.action", action: toAction(ev.name, ev.args), label: describe(ev.name, ev.args) });
+        this.emit({
+          type: "agent.action",
+          action: toAction(ev.name, ev.args),
+          label: describe(ev.name, ev.args),
+        });
         break;
       case "escalate":
+        if ((departments as string[]).includes(ev.department)) this.department = ev.department as Department;
         this.emit({
           type: "handoff.requested",
           department: (departments as string[]).includes(ev.department) ? (ev.department as Department) : "sales",
@@ -549,28 +609,55 @@ export class LiveDemoAgent implements DemoAgent {
 
   private async startMic() {
     if (this.mic) return;
+    const gen = ++this.micGen; // a second start, or a stop, while this one awaits wins over it
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
       });
       const ctx = new AudioContext({ sampleRate: 16000 });
       await ctx.audioWorklet.addModule("/pcm-worklet.js");
+      if (gen !== this.micGen || !this.wantMic || this.mic) {
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => {});
+        return;
+      }
       const node = new AudioWorkletNode(ctx, "pcm-capture");
       node.port.onmessage = (e) => {
+        this.micFrameAt = Date.now();
         if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(e.data as ArrayBuffer);
       };
       ctx.createMediaStreamSource(stream).connect(node);
       this.mic = { ctx, stream };
+      this.micFrameAt = Date.now();
+      // A mic can die silently (headset switched, another app took it, audio suspended): no frames for a
+      // few seconds while it should be on means restart it, or MetaMate stops hearing while typing still works.
+      this.micWatch ??= setInterval(() => {
+        if (!this.wantMic || this.closed || this.ws?.readyState !== WebSocket.OPEN) return;
+        if (this.mic && Date.now() - this.micFrameAt < MIC_SILENT_MS) return;
+        console.warn("[MetaMate] microphone stopped sending audio; restarting it");
+        this.stopMic();
+        void this.startMic();
+      }, 1000);
     } catch (err) {
       this.wantMic = false;
-      this.emit({ type: "agent.error", message: `Microphone unavailable: ${(err as Error).message}` });
+      this.emit({
+        type: "agent.error",
+        message: `Microphone unavailable: ${(err as Error).message}`,
+      });
     }
   }
 
   private stopMic() {
+    this.micGen++;
     this.mic?.stream.getTracks().forEach((t) => t.stop());
     void this.mic?.ctx.close().catch(() => {});
     this.mic = null;
+    this.emit({ type: "prospect.hearing", text: "" }); // a sentence cut off here won't finish: drop its live text
   }
 }
 
@@ -604,7 +691,12 @@ function describe(name: string, args: Record<string, unknown>) {
 
 function toAction(name: string, args: Record<string, unknown>): BrowserAction {
   if (name === "browser_navigate") return { type: "navigate", target: String(args.url ?? "") };
-  if (name === "browser_type") return { type: "fill", target: String(args.element ?? ""), value: String(args.text ?? "") };
+  if (name === "browser_type")
+    return {
+      type: "fill",
+      target: String(args.element ?? ""),
+      value: String(args.text ?? ""),
+    };
   return { type: "click", target: String(args.element ?? args.target ?? "") };
 }
 

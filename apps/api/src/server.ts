@@ -1,6 +1,10 @@
-import "dotenv/config";
-import app, { discoveryModule } from "./app.js";
+import { existsSync } from "node:fs";
 
+// Shared apps/.env (like apps/agent and apps/web), then apps/api/.env. Loaded before the app module
+// is imported so its configuration (discovery, DATABASE_URL) sees the values.
+for (const f of ["../.env", ".env"]) if (existsSync(f)) process.loadEnvFile(f);
+
+const { default: app, discoveryModule } = await import("./app.js");
 const PORT = Number(process.env.PORT || 4000);
 
 // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback instead of throwing.

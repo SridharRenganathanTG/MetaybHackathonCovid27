@@ -77,6 +77,47 @@ can't get past them.
   - **Slow or failed calls:** a 15s timeout, then `LLM_FALLBACK_MODEL`.
   - **Fillers:** after 2.5s of silence it speaks a short filler line.
 
+## Booking follow-up calls (Google Calendar)
+When the prospect says they're free for a call, the agent can book one with the sales team. It does this
+through the [Google Calendar MCP server](https://github.com/nspady/google-calendar-mcp)
+(`@cocal/google-calendar-mcp`), with one shared server for all sessions (`src/calendar.ts`). The server
+only gets `get-freebusy` and `create-event`. The model never sees those raw tools, only our two:
+`check_availability` and `schedule_meeting`.
+
+**Setup** (booking stays off until `GOOGLE_OAUTH_CREDENTIALS` is set):
+1. Google Cloud Console: enable the Google Calendar API and create an OAuth client of type **Desktop app**.
+   Download the JSON. While the consent screen is in test mode, add the sales Google account as a test user
+   (test-mode tokens expire after 7 days; rerun step 3 when they do).
+2. In `apps/.env`, set `GOOGLE_OAUTH_CREDENTIALS` to the JSON's path. Optionally set `CALENDAR_ID` (default
+   `primary`) and `CALENDAR_TIMEZONE`.
+3. `npm run calendar-auth`: sign in once, in the browser, as the account whose calendar gets the bookings.
+
+**Guard rails** (enforced in code):
+- The invite only goes to an email the prospect gave themselves, typed or spoken ("jane at acme dot com"),
+  so a web page or a jailbroken model can't send one to someone else (`meeting_email_unheard`).
+- It books only in a turn where the prospect's message is a plain yes (`confirm_needed`).
+- The start must be at least 5 minutes and at most 60 days from now, and the call lasts 15 to 60 minutes
+  (`meeting_time_refused`).
+- At most one booking per turn.
+
+**People and links:**
+- `AVAILABILITY_CALENDAR_ID` (for example `rsridharinbox@gmail.com`) is the calendar `check_availability` reads.
+  If it isn't the authorised account, share that calendar with the authorised account ("See all event details").
+- `TEAM_INVITE_EMAILS` (comma-separated) are added to booked follow-ups. When the agent escalates, they also
+  get a "Join now" invite. Its location and description hold the call's join link
+  (`PUBLIC_WEB_URL/join/<id>`), and the same link is posted in the call chat. `dev:lan` and `start:lan` set
+  `PUBLIC_WEB_URL` to this machine's LAN address.
+
+**Email fallback (`invite.ics`)** (`src/mailer.ts`, on when `SMTP_USER` and `SMTP_PASS` are set): if Google
+Calendar is not set up, or a calendar call fails, the invite goes out as an email from `SMTP_USER` through Gmail
+SMTP. The email has an `invite.ics` attached, a `METHOD:REQUEST` invite that mail clients show with Accept /
+Decline. This covers both the follow-up booking (sent to the prospect and the team) and the "join now" invite
+(sent to the team, with the join link). If availability can't be read, the agent doesn't say the time is free:
+it books the prospect's time and the team confirms. Email-only setups get no Google Meet link.
+
+A booking adds `meeting: { email, start, end, meetLink?, via: 'calendar' | 'email' }` to the `AgentResponse` and sends a
+`{type:"meeting"}` event.
+
 ## Logs
 - **Where:** each session writes `logs/<sessionId>.jsonl`, and the console shows a trimmed copy. The log
   holds every LLM request and response, every browser action, guard, escalation and voice event, and every

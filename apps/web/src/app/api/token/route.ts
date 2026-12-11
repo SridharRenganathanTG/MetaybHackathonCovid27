@@ -96,7 +96,7 @@ export async function GET(request: Request) {
       roomJoin: true,
       room,
       canPublish: true,
-      canPublishSources: query.data.expert ? [TrackSource.CAMERA, TrackSource.MICROPHONE] : [TrackSource.MICROPHONE],
+      canPublishSources: [TrackSource.CAMERA, TrackSource.MICROPHONE], // the expert, or the session's own prospect (camera tile)
       canPublishData: false,
       canSubscribe: true,
     });

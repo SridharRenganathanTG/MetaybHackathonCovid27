@@ -19,12 +19,11 @@ export type DemoTarget = {
  */
 export function getDemoTarget(): DemoTarget {
   const params = new URLSearchParams(window.location.search);
-  const live = Boolean(process.env.NEXT_PUBLIC_AGENT_WS_URL) && !params.has("mock");
+  const live = true;
   if (!live) return { mode: "mock", name: "StockPilot", url: "" };
 
   // Default: our own StockPilot, served by this web app (the agent runs on the same machine).
-  const url =
-    params.get("url") || process.env.NEXT_PUBLIC_DEMO_URL || `${window.location.origin}/stockpilot/dashboard`;
+  const url = params.get("url") || process.env.NEXT_PUBLIC_DEMO_URL || `${window.location.origin}/stockpilot/dashboard`;
   const name = params.get("name") || process.env.NEXT_PUBLIC_DEMO_NAME || nameFromUrl(url);
   return { mode: "live", name, url };
 }
@@ -35,16 +34,23 @@ export function getDemoTarget(): DemoTarget {
  */
 export function createDemoAgent(sessionId: string, chosen?: { url: string; name: string }): DemoAgent {
   const target = chosen ? { ...getDemoTarget(), ...chosen } : getDemoTarget();
-  const wsBase = process.env.NEXT_PUBLIC_AGENT_WS_URL;
+  const configured = process.env.NEXT_PUBLIC_AGENT_WS_URL;
+  // On another device "localhost" is that device: use this page's own origin, which start-lan proxies to the agent.
+  const remote = configured?.includes("localhost") && !["localhost", "127.0.0.1"].includes(location.hostname);
+  const wsBase = remote ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}` : configured;
   if (target.mode === "mock" || !wsBase) return new MockDemoAgent();
   // The agent's screen comes to this page through LiveKit (room demo-<id>). Set NEXT_PUBLIC_AGENT_JOIN_LIVEKIT=0 to turn it off.
-  const room =
-    process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "0" ? undefined : `demo-${sessionId.replace(/[^\w-]/g, "").slice(0, 50)}`;
+  const room = process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "0" ? undefined : roomFor(sessionId);
   // Graph mode (the discovery API prepares the product first) unless the page has ?graph=0 or
   // NEXT_PUBLIC_DEMO_GRAPH=0 turns it off, which brings back the original free browsing mode.
   const graph =
     process.env.NEXT_PUBLIC_DEMO_GRAPH !== "0" && new URLSearchParams(window.location.search).get("graph") !== "0";
   return new LiveDemoAgent({ url: target.url, name: target.name, wsBase, room, graph });
+}
+
+/** The LiveKit room shared by the prospect, MetaMate and the expert who joins. */
+export function roomFor(sessionId: string) {
+  return `demo-${sessionId.replace(/[^\w-]/g, "").slice(0, 50)}`;
 }
 
 /** "https://www.notion.so/" → "Notion". Used for the product's display name. */
@@ -56,7 +62,8 @@ export function nameFromUrl(url: string) {
     const segment = u.pathname.split("/").find(Boolean);
     const parts = u.hostname.replace(/^www\./, "").split(".");
     const word = segment ?? (parts.length > 1 ? parts.at(-2)! : parts[0]);
-    if (!word || u.hostname === "localhost" || /^[\d.]+$/.test(u.hostname)) return segment ? cap(segment) : "the product";
+    if (!word || u.hostname === "localhost" || /^[\d.]+$/.test(u.hostname))
+      return segment ? cap(segment) : "the product";
     return cap(word);
   } catch {
     return "the product";

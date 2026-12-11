@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { departmentLabel, type Handoff } from "@/lib/demo/types";
 
@@ -11,13 +13,17 @@ export function TeammateCard({
   handoff,
   compact,
   video,
+  sessionId,
 }: {
   handoff: Handoff;
   compact: boolean;
   /** Phase 7: the expert's camera from LiveKit, shown once they have joined. */
   video?: MediaStream | null;
+  /** For the watch-only join link; experts who speak get a keyed link in the team's invite. */
+  sessionId?: string;
 }) {
   const dept = departmentLabel[handoff.department];
+  const [copied, setCopied] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (videoRef.current) videoRef.current.srcObject = video ?? null;
@@ -39,7 +45,7 @@ export function TeammateCard({
   const joined = handoff.status === "joined";
 
   return (
-    <div className="w-80 animate-[mm-slide-in_0.45s_ease-out] rounded-2xl border border-human/30 bg-canvas/95 p-4 shadow-panel backdrop-blur-xl">
+    <div className="w-full animate-[mm-slide-in_0.45s_ease-out] rounded-2xl border border-human/30 bg-canvas/95 p-4 shadow-panel backdrop-blur-xl">
       <div className="flex items-center gap-3">
         {joined ? (
           <span className="flex size-10 items-center justify-center rounded-full bg-human-soft text-sm font-semibold text-human">
@@ -68,6 +74,21 @@ export function TeammateCard({
         <div className="text-[10px] font-semibold tracking-wider text-human uppercase">Your question</div>
         <p className="mt-0.5 text-sm text-fg">&ldquo;{handoff.question}&rdquo;</p>
       </div>
+
+      {!joined && sessionId && (
+        // Watch-only link: speaking needs the escalation key in the team's emailed invite (/api/token checks it).
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(`${window.location.origin}/join/${sessionId}`);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }}
+          className="mt-3 w-full cursor-pointer rounded-lg border border-human/30 py-1.5 text-xs font-medium text-human transition hover:bg-human-soft"
+        >
+          {copied ? "Link copied" : "Copy watch-only link to the call"}
+        </button>
+      )}
     </div>
   );
 }

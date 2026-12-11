@@ -1,4 +1,6 @@
 import Link from "next/link";
+import Image from "next/image";
+import { HeroBackdrop } from "@/components/brand/hero-backdrop";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -27,7 +29,8 @@ const builtWith = ["NVIDIA Nemotron", "Deepgram", "LiveKit", "Playwright", "Next
 export default function Home() {
   return (
     <div className="bg-aurora flex flex-1 flex-col">
-      <header className="sticky top-0 z-20 border-b border-line/70 bg-canvas/75 backdrop-blur">
+      {/* Floats over the hero, see-through at the top; turns to frosted glass once you scroll */}
+      <header className="mm-header fixed inset-x-0 top-0 z-30 border-b border-transparent">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6">
           <Logo />
           <nav className="flex items-center gap-1">
@@ -46,28 +49,46 @@ export default function Home() {
         <section className="relative overflow-hidden">
           <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(70%_60%_at_50%_0%,black,transparent)]" />
           <div className="bg-hero-glow pointer-events-none absolute inset-0" />
+          <HeroBackdrop />
 
-          <div className="relative mx-auto flex max-w-6xl flex-col items-center px-6 pt-20 pb-16 text-center sm:pt-28">
-            <Badge tone="brand" dot pulse>
-              AI demo agent + your team, in one call
-            </Badge>
+          <div className="relative mx-auto flex max-w-6xl flex-col items-center px-6 pb-16 text-center">
+            {/* First screen: exactly one viewport tall, content centred; the preview starts below the fold */}
+            <div className="flex min-h-svh flex-col items-center justify-center pt-16 pb-8">
+              {/* Logo lands first: small to big, from a little above; then it floats gently */}
+              <div className="mm-logo animate-[mm-logo-in_1s_cubic-bezier(0.22,1,0.36,1)_both]">
+                <Image
+                  src="/metamate-mark-hero.png"
+                  alt=""
+                  width={487}
+                  height={318}
+                  priority
+                  className="h-auto w-28 animate-[mm-float_6s_ease-in-out_1.2s_infinite] drop-shadow-[0_14px_24px_rgb(90_108_242/0.3)] sm:w-32"
+                />
+              </div>
 
-            <h1 className="mt-6 max-w-3xl text-5xl font-semibold tracking-tight text-balance sm:text-6xl">
-              Your demo&apos;s best <span className="text-gradient">teammate</span>
-            </h1>
+              <div className="mm-rise mt-6 [animation-delay:0.5s]">
+                <Badge tone="brand" dot pulse>
+                  AI demo agent + your team, in one call
+                </Badge>
+              </div>
 
-            <p className="mt-5 max-w-2xl text-lg leading-8 text-pretty text-muted">
-              MetaMate runs a live, personalised product demo the moment a prospect asks, and brings the right
-              person from your team into the same call when a question needs a human.
-            </p>
+              <h1 className="mm-rise mt-5 max-w-4xl [animation-delay:0.65s] text-5xl font-semibold tracking-tight text-balance sm:text-6xl">
+                Your demo&apos;s best <span className="text-gradient">teammate</span>
+              </h1>
 
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <ButtonLink href="/demo/new" size="lg">
-                Start a demo
-              </ButtonLink>
-              <ButtonLink href="#how" variant="secondary" size="lg">
-                See how it works
-              </ButtonLink>
+              <p className="mm-rise mt-4 max-w-3xl text-lg leading-7 text-pretty text-muted [animation-delay:0.8s]">
+                MetaMate runs a live, personalised product demo the moment a prospect asks, and brings the right person
+                from your team into the same call when a question needs a human.
+              </p>
+
+              <div className="mm-rise mt-7 flex flex-col gap-3 sm:flex-row [animation-delay:0.95s]">
+                <ButtonLink href="/demo/new" size="lg">
+                  Start a demo
+                </ButtonLink>
+                <ButtonLink href="#how" variant="secondary" size="lg">
+                  See how it works
+                </ButtonLink>
+              </div>
             </div>
 
             <DemoPreview />
@@ -110,146 +131,229 @@ function DemoPreview() {
     ["Toor Dal 1kg", "65", "30", "OK"],
     ["Tea Powder 500g", "8", "25", "Low"],
   ];
+  const chat = [
+    { who: "MetaMate AI", text: "Here's the Products page. Low stock is flagged store by store.", tone: "agent" },
+    { who: "You", text: "What would enterprise pricing be for 200 stores?", tone: "you" },
+    { who: "", text: "Bringing in Sales · Anish joined", tone: "event" },
+    { who: "Anish", text: "For 200 stores we'd look at Enterprise. Let me walk you through it.", tone: "human" },
+  ];
 
+  // A miniature of the live call page. It loops: the shared screen loads (skeleton shimmer), the product appears,
+  // the conversation fills in and Anish from Sales joins.
   return (
-    <div className="relative mt-16 w-full max-w-5xl text-left">
-      {/* Logo-coloured glow behind the frame */}
+    <div className="relative mt-4 w-full max-w-5xl text-left select-none" aria-hidden="true">
       <div className="absolute -inset-x-10 -top-10 -bottom-6 rounded-[40px] bg-[radial-gradient(50%_60%_at_20%_30%,rgb(30_196_242/0.22),transparent_70%),radial-gradient(50%_60%_at_85%_40%,rgb(166_62_224/0.2),transparent_70%)] blur-2xl" />
 
-      <div className="relative overflow-hidden rounded-2xl border border-line bg-canvas shadow-panel ring-1 ring-black/[0.02]">
-        <div className="relative h-[420px] sm:h-[460px]">
-          {/* The product, full width */}
-          <div className="absolute inset-0 flex">
-            <aside className="hidden w-40 shrink-0 space-y-1 border-r border-line bg-surface p-3 pt-16 sm:block">
-              <div className="mb-2 px-2 text-sm font-semibold">StockPilot</div>
-              {["Dashboard", "Products", "Orders", "Reports", "Plans"].map((item) => (
-                <div
-                  key={item}
-                  className={
-                    item === "Products"
-                      ? "rounded-md bg-brand-soft px-2 py-1.5 text-xs text-brand-light ring-1 ring-brand/30"
-                      : "px-2 py-1.5 text-xs text-subtle"
-                  }
-                >
-                  {item}
-                </div>
-              ))}
-            </aside>
+      <div className="bg-aurora relative overflow-hidden rounded-2xl border border-line shadow-panel">
+        {/* Header */}
+        <div className="flex h-11 items-center gap-2.5 border-b border-line/70 bg-canvas/70 px-3.5 backdrop-blur">
+          <LogoMark className="size-5" />
+          <span className="text-xs font-semibold">
+            Meta<span className="text-gradient">Mate</span>
+          </span>
+          <span className="hidden rounded-md border border-line bg-canvas px-1.5 py-0.5 text-[10px] sm:block">
+            StockPilot demo · Active
+          </span>
+          <span className="mx-auto flex items-center gap-1.5 text-[10px] text-muted">
+            <span className="size-1.5 animate-pulse rounded-full bg-danger" />
+            <b className="font-medium text-fg">Live call</b> · 04:12
+          </span>
+          <span className="bg-brand-gradient rounded-md px-2 py-1 text-[10px] font-medium text-white">
+            Invite teammate
+          </span>
+          <span className="rounded-md bg-danger px-2 py-1 text-[10px] font-medium text-white">End demo</span>
+        </div>
 
-            <div className="relative min-w-0 flex-1 p-5 pt-16">
-              <div className="text-lg font-semibold">Products</div>
-              {/* Spotlight: the table is lit, everything else dims */}
-              <div className="relative z-10 mt-3 overflow-hidden rounded-xl border border-line bg-canvas shadow-[0_0_0_2px_var(--color-brand),0_0_32px_2px_rgb(90_108_242/0.3),0_0_0_9999px_rgb(20_20_60/0.07)]">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-surface text-[10px] text-subtle">
-                    <tr>
-                      {["Product", "In stock", "Reorder at", "Status"].map((h) => (
-                        <th key={h} className="px-3 py-2 font-medium">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((r) => (
-                      <tr key={r[0]} className="border-t border-line">
-                        {r.map((c, j) => (
-                          <td
-                            key={j}
-                            className={`px-3 py-2 ${j === 0 ? "text-fg" : "text-muted"} ${c === "Low" ? "font-medium text-warning" : ""}`}
-                          >
-                            {c}
-                          </td>
-                        ))}
-                      </tr>
+        <div className="grid h-[400px] gap-3 p-3 sm:h-[440px] md:grid-cols-[minmax(0,1fr)_15rem]">
+          {/* Shared screen */}
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-canvas/80">
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-line px-3">
+              <span className="text-[11px] font-semibold">MetaMate shared screen · Live product walkthrough</span>
+              <span className="flex items-center gap-1 rounded-md border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[9px]">
+                <span className="size-1.5 animate-pulse rounded-full bg-success" />
+                <b className="text-brand-light">LIVE</b>
+                <span className="text-muted">Clicking Products</span>
+              </span>
+            </div>
+
+            <div className="bg-grid relative min-h-0 flex-1 p-3">
+              <div className="relative h-full overflow-hidden rounded-lg border border-line bg-slate-50 shadow-panel">
+                {/* Loading: skeleton with a shimmer, then it fades out */}
+                <div className="absolute inset-0 z-10 flex animate-[mm-skel-out_12s_ease-in-out_infinite] bg-slate-50">
+                  <div className="w-28 space-y-2 border-r border-slate-200 bg-white p-3">
+                    <div className="mm-skel h-4 w-20 rounded" />
+                    {[0, 1, 2, 3, 4].map((i) => (
+                      <div key={i} className="mm-skel h-3 rounded" style={{ width: `${70 - i * 6}%` }} />
                     ))}
-                  </tbody>
-                </table>
-              </div>
-              {/* MetaMate's cursor */}
-              <div className="absolute top-[150px] left-[46%] z-20 flex items-start">
-                <svg viewBox="0 0 24 24" className="size-4 drop-shadow" aria-hidden="true">
-                  <path d="M4 3l7 17 2.5-7L21 10.5z" fill="#fff" stroke="#14143c" strokeWidth="1.5" strokeLinejoin="round" />
-                </svg>
-                <span className="mt-3 -ml-1 rounded-full bg-brand px-1.5 py-px text-[9px] font-semibold text-white">
-                  MetaMate
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Top bar: product + timer, agenda, controls */}
-          <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 p-2.5">
-            <div className="flex items-center gap-1.5 rounded-full border border-line bg-canvas/90 py-1 pr-2.5 pl-1 shadow-panel backdrop-blur">
-              <LogoMark className="size-5" />
-              <span className="text-[11px] font-semibold">StockPilot demo</span>
-              <span className="rounded-full bg-danger/10 px-1.5 text-[10px] text-danger">● 04:12</span>
-            </div>
-            <div className="hidden items-center gap-0.5 rounded-full border border-line bg-canvas/90 p-0.5 shadow-panel backdrop-blur md:flex">
-              {["Dashboard", "Products", "Orders", "Reports", "Plans"].map((c, i) => (
-                <span
-                  key={c}
-                  className={
-                    c === "Products"
-                      ? "bg-brand-gradient rounded-full px-2 py-0.5 text-[10px] font-medium text-white"
-                      : `px-2 py-0.5 text-[10px] ${i === 0 ? "text-brand-light" : "text-subtle"}`
-                  }
-                >
-                  {i === 0 ? "✓ " : ""}
-                  {c}
-                </span>
-              ))}
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="rounded-full bg-human px-2.5 py-1 text-[10px] font-medium text-white">Priya is here</span>
-              <span className="rounded-full bg-danger px-2.5 py-1 text-[10px] font-medium text-white">End</span>
-            </div>
-          </div>
-
-          {/* The expert who just joined */}
-          <div className="absolute top-14 right-3 z-20 hidden w-56 rounded-xl border border-human/30 bg-canvas/95 p-3 shadow-panel backdrop-blur sm:block">
-            <div className="flex items-center gap-2">
-              <span className="flex size-7 items-center justify-center rounded-full bg-human-soft text-[10px] font-semibold text-human">
-                PR
-              </span>
-              <div>
-                <div className="text-[11px] font-semibold">Priya from Sales joined</div>
-                <div className="text-[10px] text-muted">She has the full brief</div>
-              </div>
-            </div>
-            <div className="mt-2 rounded-lg bg-human-soft px-2 py-1.5 text-[10px] text-fg">
-              “What would enterprise pricing be for 200 stores?”
-            </div>
-          </div>
-
-          {/* Floating ask bar */}
-          <div className="absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
-            <div className="flex w-full max-w-xl items-center gap-3 rounded-[22px] border border-line bg-canvas/95 py-2 pr-2 pl-3 shadow-panel backdrop-blur">
-              <div className="flex shrink-0 items-center">
-                <span className="bg-brand-gradient size-8 rounded-full" />
-                <span className="-ml-2 flex size-8 items-center justify-center rounded-full bg-human-soft text-[10px] font-semibold text-human ring-2 ring-canvas">
-                  PR
-                </span>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[10px]">
-                  <span className="font-semibold text-human">Priya · Sales</span>
-                  <span className="ml-1.5 text-subtle">Speaking</span>
+                  </div>
+                  <div className="flex-1 space-y-3 p-4">
+                    <div className="mm-skel h-5 w-32 rounded" />
+                    <div className="mm-skel h-3 w-48 rounded" />
+                    <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+                      {[0, 1, 2, 3, 4].map((i) => (
+                        <div key={i} className="flex gap-3">
+                          <div className="mm-skel h-3 flex-[3] rounded" />
+                          <div className="mm-skel h-3 flex-1 rounded" />
+                          <div className="mm-skel h-3 flex-1 rounded" />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-canvas px-2.5 py-1 text-[10px] text-muted shadow-panel">
+                    MetaMate is opening StockPilot…
+                  </span>
                 </div>
-                <div className="truncate text-[13px] text-fg">
-                  For 200 stores we&apos;d look at Enterprise. Let me walk you through it.
+
+                {/* The product */}
+                <div className="flex h-full">
+                  <aside className="hidden w-28 shrink-0 border-r border-slate-200 bg-white p-3 sm:block">
+                    <div className="flex items-center gap-1.5">
+                      <span className="flex size-4 items-center justify-center rounded bg-emerald-600 text-[8px] font-bold text-white">
+                        S
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-900">StockPilot</span>
+                    </div>
+                    <div className="mt-3 space-y-0.5">
+                      {["Dashboard", "Products", "Orders", "Reports", "Plans"].map((item) => (
+                        <div
+                          key={item}
+                          className={
+                            item === "Products"
+                              ? "rounded bg-emerald-50 px-1.5 py-1 text-[10px] font-medium text-emerald-700"
+                              : "px-1.5 py-1 text-[10px] text-slate-600"
+                          }
+                        >
+                          {item}
+                        </div>
+                      ))}
+                    </div>
+                  </aside>
+                  <div className="relative min-w-0 flex-1 p-3">
+                    <div className="text-sm font-semibold text-slate-900">Products</div>
+                    <div className="text-[9px] text-slate-500">Stock across all 5 stores</div>
+                    <div className="relative mt-2 overflow-hidden rounded-md border border-slate-200 bg-white shadow-[0_0_0_2px_var(--color-brand),0_0_24px_2px_rgb(90_108_242/0.3)]">
+                      <table className="w-full text-left text-[10px]">
+                        <thead className="bg-slate-50 text-[8px] text-slate-500 uppercase">
+                          <tr>
+                            {["Product", "In stock", "Reorder at", "Status"].map((h) => (
+                              <th key={h} className="px-2 py-1.5 font-medium">
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((r) => (
+                            <tr key={r[0]} className="border-t border-slate-100">
+                              {r.map((c, j) => (
+                                <td key={j} className={`px-2 py-1.5 ${j === 0 ? "text-slate-900" : "text-slate-600"}`}>
+                                  {j === 3 ? (
+                                    <span
+                                      className={
+                                        c === "Low"
+                                          ? "rounded-full bg-amber-50 px-1.5 text-[8px] font-medium text-amber-700"
+                                          : "rounded-full bg-emerald-50 px-1.5 text-[8px] font-medium text-emerald-700"
+                                      }
+                                    >
+                                      {c}
+                                    </span>
+                                  ) : (
+                                    c
+                                  )}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="absolute top-[118px] left-[46%] flex items-start">
+                      <svg viewBox="0 0 24 24" className="size-3.5 drop-shadow" aria-hidden="true">
+                        <path
+                          d="M4 3l7 17 2.5-7L21 10.5z"
+                          fill="#fff"
+                          stroke="#14143c"
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span className="mt-2.5 -ml-1 rounded-full bg-brand px-1.5 text-[8px] font-semibold text-white">
+                        MetaMate
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-success text-white">
-                <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <rect x="9" y="3" width="6" height="11" rx="3" />
-                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-                </svg>
-              </span>
+            </div>
+          </div>
+
+          {/* Participants and transcript */}
+          <div className="hidden min-h-0 flex-col gap-2.5 overflow-hidden rounded-xl border border-line bg-canvas/85 p-3 md:flex">
+            <div className="text-[11px] font-semibold">Call participants</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <MiniTile name="MetaMate" sub="Speaking">
+                <span className="flex size-8 items-center justify-center rounded-full bg-canvas shadow-[0_0_0_2px_#1ec4f2,0_0_0_4px_rgb(166_62_224/0.35)]">
+                  <LogoMark className="size-4" />
+                </span>
+              </MiniTile>
+              <MiniTile name="You" sub="Prospect">
+                <span className="flex size-8 items-center justify-center rounded-full bg-surface-3 text-[8px] font-semibold text-muted">
+                  YOU
+                </span>
+              </MiniTile>
+              <MiniTile name="Anish" sub="Sales">
+                <span className="relative size-8">
+                  <span className="absolute inset-0 animate-[mm-skel-out_12s_ease-in-out_infinite] rounded-full border-2 border-human/25 border-t-human" />
+                  <span className="absolute inset-0 flex animate-[mm-line_12s_ease-in-out_infinite_both] items-center justify-center rounded-full bg-human text-[8px] font-semibold text-white [animation-delay:3.2s]">
+                    PR
+                  </span>
+                </span>
+              </MiniTile>
+            </div>
+
+            <div className="border-t border-line pt-2 text-[11px] font-semibold">Live transcript &amp; activity</div>
+            <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+              {chat.map((c, i) =>
+                c.tone === "event" ? (
+                  <div
+                    key={i}
+                    className="animate-[mm-line_12s_ease-in-out_infinite_both] rounded-md border border-brand/20 bg-brand-soft px-2 py-1 text-[9px]"
+                    style={{ animationDelay: `${i * 0.8}s` }}
+                  >
+                    ⚡ {c.text}
+                  </div>
+                ) : (
+                  <div
+                    key={i}
+                    className="animate-[mm-line_12s_ease-in-out_infinite_both]"
+                    style={{ animationDelay: `${i * 0.8}s` }}
+                  >
+                    <div
+                      className={`text-[9px] font-semibold ${c.tone === "human" ? "text-human" : c.tone === "agent" ? "text-brand-light" : "text-fg"}`}
+                    >
+                      {c.who}
+                    </div>
+                    <div className="text-[10px] leading-snug text-fg">{c.text}</div>
+                  </div>
+                ),
+              )}
+            </div>
+            <div className="rounded-md border border-line-strong px-2 py-1.5 text-[9px] text-subtle">
+              Ask MetaMate anything…
             </div>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function MiniTile({ name, sub, children }: { name: string; sub: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-center rounded-lg border border-line bg-canvas py-2">
+      {children}
+      <div className="mt-1 text-[9px] font-semibold">{name}</div>
+      <div className="text-[8px] text-muted">{sub}</div>
     </div>
   );
 }

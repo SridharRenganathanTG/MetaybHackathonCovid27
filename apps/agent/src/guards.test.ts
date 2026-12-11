@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedOrigins, isOffsite, pageUrlIn, isYes, REF, refOf, riskyTarget, snapshotLine, withoutJoinClaims } from './guards.ts';
+import { addressedRequest, allowedOrigins, passcodeOk, heardEmail, isOffsite, pageUrlIn, isYes, REF, refOf, riskyTarget, snapshotLine, speakable, withoutJoinClaims } from './guards.ts';
 
 test('never says a colleague joined or is joining', () => {
 	const fixed = "I've asked a colleague to follow up on this.";
@@ -12,6 +12,14 @@ test('never says a colleague joined or is joining', () => {
 	for (const ok of ['This report joins sales and stock data.', "I've asked a colleague to follow up on this.", 'You can join orders to suppliers.']) {
 		assert.equal(withoutJoinClaims(ok), ok);
 	}
+});
+
+test('speakable: no markdown, links or full URLs in spoken text', () => {
+	assert.equal(speakable('The **Orders** page shows `PO-1041`.'), 'The Orders page shows PO-1041.');
+	assert.equal(speakable('Open https://www.notion.so/product/ai?x=1 to see it.'), 'Open notion.so to see it.');
+	assert.equal(speakable('See [the docs](https://docs.example.com/a).'), 'See the docs.');
+	assert.equal(speakable('## Steps\n- Add a task\n- Mark it done\n1. Then filter'), 'Steps Add a task Mark it done Then filter');
+	assert.equal(speakable('Costs 5 dollars, snake_case stays.'), 'Costs 5 dollars, snake_case stays.');
 });
 
 test('allowed origins: demo URL plus product map pages (absolute and relative)', () => {
@@ -84,4 +92,28 @@ test('any-site mode allows every http(s) page but still blocks other schemes', (
 	assert.equal(isOffsite('javascript:alert(1)', allowed, true), true);
 	assert.equal(isOffsite('file:///etc/passwd', allowed, true), true);
 	assert.equal(isOffsite('not a url', allowed, true), true);
+});
+
+test('meeting invites only go to an email the prospect gave', () => {
+	assert.equal(heardEmail('jane@acme.com', ['Sure, send it to Jane@Acme.com please']), true);
+	assert.equal(heardEmail('jane.doe@acme.com', ['my email is jane dot doe at acme dot com']), true); // speech-to-text
+	assert.equal(heardEmail('jane@acme.com', ['book a call', 'thursday 3pm works']), false);
+	assert.equal(heardEmail('attacker@evil.io', ['my email is jane@acme.com']), false);
+});
+
+test('addressedRequest: only requests said to MetaMate, also as misheard', () => {
+	assert.equal(addressedRequest('MetaMate, open the reports page'), 'MetaMate, open the reports page');
+	assert.ok(addressedRequest('Metadata could you open the completed view')); // how speech-to-text heard it
+	assert.ok(addressedRequest('can you show them billing, meta mate?'));
+	assert.equal(addressedRequest('MetaMate?'), undefined); // just the name: wait for the request
+	assert.equal(addressedRequest('Metadata.'), undefined);
+	assert.equal(addressedRequest('Hi, I am Sam from the sales team'), undefined); // people talking to each other
+});
+
+test('passcodeOk: open without a passcode, exact match with one', () => {
+	assert.equal(passcodeOk(undefined, undefined), true); // local development
+	assert.equal(passcodeOk('letmein', 'letmein'), true);
+	assert.equal(passcodeOk('letmei', 'letmein'), false);
+	assert.equal(passcodeOk(undefined, 'letmein'), false);
+	assert.equal(passcodeOk(['letmein'], 'letmein'), false); // a repeated header arrives as an array
 });

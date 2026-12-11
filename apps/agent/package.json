@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch --env-file-if-exists=../.env --env-file-if-exists=.env src/server.ts",
+    "dev": "node --watch-path=src --import ./src/env.ts src/server.ts",
     "start": "node --env-file-if-exists=../.env --env-file-if-exists=.env src/server.ts",
     "check": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/check-llm.ts",
     "smoke": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/smoke.ts",
@@ -12,14 +12,19 @@
     "voice-smoke": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/voice-smoke.ts",
     "escalations": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/escalations.ts",
     "test": "node --test src/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "call-sim": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/call-sim.ts",
+    "mail-test": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/mail-test.ts",
+    "calendar-auth": "node --env-file-if-exists=../.env --env-file-if-exists=.env ../../node_modules/@cocal/google-calendar-mcp/build/index.js auth"
   },
   "dependencies": {
+    "@cocal/google-calendar-mcp": "^2.8.1",
     "@livekit/rtc-node": "^1.2.4",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/mcp": "^0.0.86",
     "express": "^5.3.0",
     "jpeg-js": "^0.4.4",
+    "nodemailer": "^10.6.6",
     "openai": "^7.72.0",
     "ws": "^8.23.2",
     "zod": "^4.6.7"
@@ -27,6 +32,7 @@
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/ws": "^8.18.2",
     "typescript": "^7.0.2"
   }

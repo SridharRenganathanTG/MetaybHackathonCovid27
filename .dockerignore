@@ -1,0 +1,10 @@
+# Docker build context is the repo root (see apps/agent/Dockerfile). Keep secrets and bulky local output out.
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+.git
+**/.next
+apps/agent/logs
+scatchpad
+metamate-agent
