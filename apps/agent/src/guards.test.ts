@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedOrigins, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine } from './guards.ts';
+import { allowedOrigins, heardEmail, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine } from './guards.ts';
 
 test('allowed origins: demo URL plus product map pages (absolute and relative)', () => {
 	const allowed = allowedOrigins('https://app.example.com/dash', {
@@ -68,4 +68,11 @@ test('any-site mode allows every http(s) page but still blocks other schemes', (
 	assert.equal(isOffsite('javascript:alert(1)', allowed, true), true);
 	assert.equal(isOffsite('file:///etc/passwd', allowed, true), true);
 	assert.equal(isOffsite('not a url', allowed, true), true);
+});
+
+test('meeting invites only go to an email the prospect gave', () => {
+	assert.equal(heardEmail('jane@acme.com', ['Sure, send it to Jane@Acme.com please']), true);
+	assert.equal(heardEmail('jane.doe@acme.com', ['my email is jane dot doe at acme dot com']), true); // speech-to-text
+	assert.equal(heardEmail('jane@acme.com', ['book a call', 'thursday 3pm works']), false);
+	assert.equal(heardEmail('attacker@evil.io', ['my email is jane@acme.com']), false);
 });

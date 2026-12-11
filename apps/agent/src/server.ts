@@ -79,6 +79,7 @@ async function chatTurn(session: DemoSession, text: string, from: string) {
 		const r = await session.ask(text, (e) => {
 			if (e.type === 'say' && !e.filler) void say(e.text);
 			if (e.type === 'escalate') void say(`Bringing in a ${e.department} colleague: ${e.reason}`);
+			if (e.type === 'meeting') void say(`Follow-up call booked for ${e.start}; the invite went to ${e.email}.${e.meetLink ? ` Meet link: ${e.meetLink}` : ''}`);
 		});
 		if (r.stopped !== 'interrupted' && r.message && r.message !== r.narration.at(-1)) await say(r.message);
 	} catch (err) {

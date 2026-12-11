@@ -13,9 +13,10 @@ export async function POST(request: Request) {
     });
     const body = await res.json().catch(() => ({ error: `Agent answered HTTP ${res.status}` }));
     return Response.json(body, { status: res.status });
-  } catch {
+  } catch (err) {
+    console.error("[api/agent/sessions] agent fetch failed:", err);
     return Response.json(
-      { error: `MetaMate agent is not running at ${AGENT_URL}. Start it with "npm start" in metamate-agent.` },
+      { error: `MetaMate agent is not reachable at ${AGENT_URL}. Start it with "npm run dev:agent" (or "npm run dev:lan").` },
       { status: 502 },
     );
   }

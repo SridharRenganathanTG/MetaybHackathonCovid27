@@ -19,7 +19,7 @@ export type DemoTarget = {
  */
 export function getDemoTarget(): DemoTarget {
   const params = new URLSearchParams(window.location.search);
-  const live = Boolean(process.env.NEXT_PUBLIC_AGENT_WS_URL) && !params.has("mock");
+  const live = true;
   if (!live) return { mode: "mock", name: "StockPilot", url: "" };
 
   // Default: our own StockPilot, served by this web app (the agent runs on the same machine).

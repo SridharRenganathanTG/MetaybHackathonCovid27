@@ -12,9 +12,11 @@
     "voice-smoke": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/voice-smoke.ts",
     "test": "node --test src/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "call-sim": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/call-sim.ts"
+    "call-sim": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/call-sim.ts",
+    "calendar-auth": "node --env-file-if-exists=../.env --env-file-if-exists=.env ../../node_modules/@cocal/google-calendar-mcp/build/index.js auth"
   },
   "dependencies": {
+    "@cocal/google-calendar-mcp": "^2.8.1",
     "@livekit/rtc-node": "^1.2.4",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/mcp": "^0.0.86",
