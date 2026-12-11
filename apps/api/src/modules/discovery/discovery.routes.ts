@@ -4,6 +4,7 @@ import { clientIdentity, createApiKeyGuard, createExplorationGate, createRateLim
 import type { AccessConfig } from "./discovery.config.js";
 import { DiscoveryError, isDiscoveryError, toErrorResponseBody } from "./discovery.errors.js";
 import type { PrepareService } from "./prepare/prepare.service.js";
+import type { SignInVault } from "./auth/sign-in-vault.js";
 import { discoveryRequestSchema } from "./discovery.schemas.js";
 import type { DiscoveryService } from "./discovery.service.js";
 import { explorationRequestSchema } from "./exploration/exploration.schemas.js";
@@ -82,7 +83,12 @@ const projectionQuerySchema = z.object({ level: single(z.enum(["business", "tech
 
 /** Preparation takes the same URL and budget options as exploration, plus an optional display name. */
 export const prepareRequestSchema = explorationRequestSchema.extend({
-  displayName: graphRequestSchema.shape.displayName
+  displayName: graphRequestSchema.shape.displayName,
+  /** A demo account for a product behind a login (sample data only). Kept in memory with the graph, never stored. */
+  signIn: z
+    .object({ username: z.string().min(1).max(200), password: z.string().min(1).max(200) })
+    .strict()
+    .optional()
 });
 
 /**
@@ -105,7 +111,7 @@ export function createDiscoveryRouter(
   analysis?: { service: AnalysisService; requestsPerMinute: number },
   graph?: { service: GraphService; createPerMinute: number; readPerMinute: number },
   workflows?: { service: WorkflowService; createPerMinute: number },
-  prepare?: { service: PrepareService },
+  prepare?: { service: PrepareService; signIns?: SignInVault },
   egress?: { graphs: GraphService; authorisations: SessionAuthorisationStore }
 ): Router {
   const router = Router();
@@ -122,7 +128,11 @@ export function createDiscoveryRouter(
         if (!res.writableFinished) controller.abort();
       });
       const owner = clientIdentity(req);
-      const options = { exploration: parsed.data.options, displayName: parsed.data.displayName };
+      const options = {
+        exploration: parsed.data.options,
+        displayName: parsed.data.displayName,
+        ...(parsed.data.signIn ? { signIn: parsed.data.signIn } : {})
+      };
 
       if (req.query.stream === undefined) {
         const data = await prepare.service.prepare(parsed.data.url, owner, options, controller.signal);
@@ -270,6 +280,18 @@ export function createDiscoveryRouter(
             : { credential: null }
         });
       });
+
+      if (prepare?.signIns) {
+        const signIns = prepare.signIns;
+        // The demo account a prepared product signs in with, for the live demo's own sign-in (owner only).
+        router.post("/graph/:graphId/sign-in-credential", readGate, (req, res) => {
+          const graphId = parseGraphId(req.params.graphId);
+          const owner = clientIdentity(req);
+          egress.graphs.load(graphId, owner); // GRAPH_NOT_FOUND for other owners
+          res.setHeader("cache-control", "no-store");
+          res.status(200).json({ success: true, data: { credential: signIns.get(graphId, owner) } });
+        });
+      }
 
       router.delete("/egress-credential/:grantId", readGate, (req, res) => {
         const grantId = z.uuid().safeParse(req.params.grantId);

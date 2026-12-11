@@ -13,6 +13,7 @@ import { InMemoryProductGraphRepository } from "./graph/graph-repository.js";
 import { GraphService } from "./graph/graph.service.js";
 import { InMemoryWorkflowRepository, WorkflowService } from "./workflow/workflow.service.js";
 import { PrepareService } from "./prepare/prepare.service.js";
+import { SignInVault } from "./auth/sign-in-vault.js";
 import { systemResolver, type HostResolver } from "./security/dns-guard.js";
 import { EgressProxy } from "./security/egress-proxy.js";
 import { SessionAuthorisationStore } from "./security/session-authorisation.js";
@@ -108,7 +109,10 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     client: aiClient,
     unavailableReason
   });
+  // Demo-account sign-in for products behind a login (on unless DISCOVERY_SIGN_IN=false).
+  const signIns = process.env.DISCOVERY_SIGN_IN === "false" ? undefined : new SignInVault();
   const prepareService = new PrepareService({
+    ...(signIns ? { signIns } : {}),
     exploration: explorationService,
     analysis: analysisService,
     graphs: graphService,
@@ -142,7 +146,7 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     }, {
       service: workflowService,
       createPerMinute: config.workflow.createRequestsPerMinute
-    }, { service: prepareService }, { graphs: graphService, authorisations }),
+    }, { service: prepareService, ...(signIns ? { signIns } : {}) }, { graphs: graphService, authorisations }),
     service,
     explorationService,
     analysisService,

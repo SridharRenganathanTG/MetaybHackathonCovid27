@@ -11,6 +11,8 @@ const DISCOVERY_API_URL = process.env.DISCOVERY_API_URL ?? "http://localhost:400
 const bodySchema = z.object({
   url: z.string().trim().min(1).max(2048),
   displayName: z.string().trim().min(1).max(80).optional(),
+  // A demo account for products behind a login. Forwarded as is; never logged or stored.
+  signIn: z.object({ username: z.string().min(1).max(200), password: z.string().min(1).max(200) }).optional(),
 });
 
 export async function POST(request: Request) {

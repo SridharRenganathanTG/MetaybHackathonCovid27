@@ -3,6 +3,7 @@ import { performance } from "node:perf_hooks";
 import type { BrowserContext, Locator, Page } from "playwright";
 import type { DiscoveryConfig, ExplorationBudget, ReadinessOptions } from "../discovery.config.js";
 import { DiscoveryError } from "../discovery.errors.js";
+import { signInToProduct, type SignInCredentials } from "../auth/sign-in.js";
 import type {
   DiscoveryWarning,
   EvidenceRecord,
@@ -70,7 +71,11 @@ export interface ExplorationRunOptions {
   startedAt: Date;
   startedPerf: number;
   signal?: AbortSignal;
+  /** Demo-account credentials: sign in once before exploring (auth/sign-in.ts). Never recorded. */
+  signIn?: SignInCredentials;
 }
+
+const SIGN_IN_TIMEOUT_MS = 15_000;
 
 interface QueueEntry {
   key: string;
@@ -141,6 +146,7 @@ export class ExplorationRun {
 
   async run(context: BrowserContext): Promise<ExplorationResult> {
     this.session = await PageSession.open(context, this.deps, { blockMutatingMethods: true });
+    if (this.options.signIn) await this.signIn(this.options.signIn);
     this.enqueueStart();
 
     let stopReason: StopReason = "queue_exhausted";
@@ -168,6 +174,33 @@ export class ExplorationRun {
     }
     if (this.browserFailed) stopReason = "browser_failure";
     return this.buildResult(stopReason);
+  }
+
+  /** Where the demo account signed in, once it has (the agent signs in there again for the live demo). */
+  loginUrl: string | null = null;
+
+  /**
+   * Signs in with the demo account, then explores from where the product landed (same origin only).
+   * The session's cookies carry the sign-in for every later page.
+   */
+  private async signIn(credentials: SignInCredentials): Promise<void> {
+    const start = this.options.startUrl;
+    const timeout = Math.max(2_000, Math.min(SIGN_IN_TIMEOUT_MS, this.remaining() - 5_000));
+    await this.session.navigate(start, timeout);
+    const outcome = await signInToProduct(this.session.page, this.session.guard, credentials, timeout);
+    if (!outcome.ok) {
+      throw new DiscoveryError("SIGN_IN_FAILED", { details: { reason: outcome.reason } });
+    }
+    this.loginUrl = outcome.loginUrl;
+    try {
+      const landing = new URL(outcome.landingUrl);
+      if (landing.origin === start.origin && landing.href !== outcome.loginUrl) {
+        landing.hash = "";
+        this.options.startUrl = landing;
+      }
+    } catch {
+      // keep the original start URL
+    }
   }
 
   /* ----------------------------------------------------------------------- */

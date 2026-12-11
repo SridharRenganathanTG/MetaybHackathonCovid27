@@ -12,6 +12,7 @@ import { allowedOrigins, ANY_SITE, checkInput, heardEmail, isOffsite, isYes, new
 import { demoSummary, evidenceOf, NARRATION_SYSTEM, narrationPrompt, parseNarrations, type NarrationEvidence } from './narration.ts';
 import { discovery, DiscoveryApiError, type Assistance, type CapabilitySummary, type Workflow } from './discovery-client.ts';
 import { runWorkflow, type ExecutionReport, type WorkflowEvent } from './executor.ts';
+import { signInWithAccount, type SignInAccount } from './sign-in.ts';
 
 /**
  * Graph mode: the session demos a product the discovery API has already learned. The Product Capability
@@ -27,6 +28,8 @@ export interface GraphContext {
 	entryUrl: string;
 	/** Phase 8: session-scoped egress credential when the graph's host is not in the configured allowlist. */
 	egress?: EgressCredential & { expiresAt: string };
+	/** A product prepared behind a login: the demo account to sign in with before the demo. Never logged. */
+	signIn?: SignInAccount;
 }
 
 /** Workflow expertise -> the departments the call UI knows. */
@@ -424,6 +427,10 @@ export class DemoSession {
 			? [...OWN_TOOLS, ...booking, ...GRAPH_TOOLS]
 			: [...OWN_TOOLS, ...booking, ...s.browser.tools.filter((t) => t.type === 'function' && t.function.name !== 'browser_snapshot').map(withSay)];
 		url = s.lastUrl;
+		if (!(await s.signIn())) {
+			await s.browser.close();
+			throw new Error('Could not sign in to the product with its demo account.');
+		}
 		const nav = await s.browser.call('browser_navigate', { url });
 		log(s.id, nav.ok ? 'session.navigated' : 'session.navigate_failed', { ok: nav.ok, tools: s.tools.map((t) => t.type === 'function' && t.function.name) }, { text: nav.text, toolDefs: s.tools });
 		if (!nav.ok) {
@@ -431,6 +438,19 @@ export class DemoSession {
 			throw new Error(`Could not open ${url}: ${nav.text.slice(0, 300)}`);
 		}
 		return s;
+	}
+
+	/**
+	 * Signs in with the graph's demo account when the product was prepared behind a login (true when it needs none).
+	 * Only the outcome is logged: what is typed and the tool results of these calls never are.
+	 */
+	private async signIn(): Promise<boolean> {
+		const account = this.graph?.signIn;
+		if (!account) return true;
+		const started = Date.now();
+		const result = await signInWithAccount((name, args) => this.browser.call(name, args), account).catch(() => ({ ok: false as const, reason: 'browser_error' as const }));
+		log(this.id, result.ok ? 'signin.ok' : 'signin.failed', { ms: Date.now() - started, ...(result.ok ? {} : { reason: result.reason }) });
+		return result.ok;
 	}
 
 	async close() {
@@ -1249,6 +1269,7 @@ export class DemoSession {
 			log(this.id, 'browser.crashed', { name, ...errInfo(e) });
 			await this.browser.close().catch(() => {});
 			this.browser = await openBrowser(this.graph?.egress);
+			await this.signIn(); // a new browser has no session: sign in again first (no-op without a demo account)
 			const nav = await this.browser.call('browser_navigate', { url: this.lastUrl });
 			log(this.id, nav.ok ? 'browser.recovered' : 'browser.recover_failed', { url: this.lastUrl });
 			return { ok: false, text: `The browser had to restart and is back on ${this.lastUrl}. Check the new page snapshot before continuing.` };

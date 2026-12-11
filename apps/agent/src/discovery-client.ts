@@ -133,9 +133,15 @@ export const EgressCredentialResponse = z.object({
 });
 export type EgressCredentialResponse = z.infer<typeof EgressCredentialResponse>;
 
+/** The demo account a product prepared behind a login signs in with; null when it needs none. Never logged. */
+export const SignInCredentialResponse = z.object({
+	credential: z.object({ username: z.string().min(1).max(200), password: z.string().min(1).max(200), loginUrl: z.url() }).nullable(),
+});
+
 export const discovery = {
 	graph: (graphId: string) => call(GraphView, 'GET', graphPath(graphId)),
 	egressCredential: (graphId: string) => call(EgressCredentialResponse, 'POST', `${graphPath(graphId)}/egress-credential`, {}),
+	signInCredential: (graphId: string) => call(SignInCredentialResponse, 'POST', `${graphPath(graphId)}/sign-in-credential`, {}),
 	revokeEgressCredential: (grantId: string) => {
 		if (!uuid.safeParse(grantId).success) throw new DiscoveryApiError(400, 'INVALID_GRANT_ID', 'grantId must be a credential id');
 		return call(z.object({ revoked: z.boolean() }), 'DELETE', `/egress-credential/${grantId}`);

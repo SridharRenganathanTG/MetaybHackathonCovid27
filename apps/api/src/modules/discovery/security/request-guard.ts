@@ -84,6 +84,16 @@ export class RequestGuard {
     this.primaryPage = page;
   }
 
+  /**
+   * Sign-in window: while open, a state-changing request (the login form's submission) may proceed, but only to
+   * an authorised host. Opened by sign-in.ts around one form submission and closed right after it.
+   */
+  setSignInWindow(open: boolean): void {
+    this.signInWindow = open;
+  }
+
+  private signInWindow = false;
+
   /** While locked, every top-level navigation of the primary page is cancelled. */
   setInteractionLock(locked: boolean): void {
     this.interactionLock = locked;
@@ -129,7 +139,9 @@ export class RequestGuard {
     if (request.resourceType() === "media") return this.block(url, "media", false);
 
     const method = request.method().toUpperCase();
-    if (this.options.blockMutatingMethods && !SAFE_METHODS.has(method)) {
+    const signInSubmission =
+      this.signInWindow && !SAFE_METHODS.has(method) && evaluateRequestTarget(url, this.policy, { requireAuthorisedDomain: true }).allowed;
+    if (this.options.blockMutatingMethods && !SAFE_METHODS.has(method) && !signInSubmission) {
       if (this.summary.blockedMutations.length < MAX_RECORDED) {
         this.summary.blockedMutations.push({ method, url: `${url.origin}${url.pathname}` });
       }
