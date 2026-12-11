@@ -71,7 +71,7 @@ async function Dashboard({ q }: { q: z.infer<typeof Query> }) {
           </NavLink>
         ))}
       </nav>
-      {tab !== "overview" && <Filters key={href(1)} tab={tab} f={f} products={products ?? []} />}
+      {tab !== "overview" && <Filters tab={tab} f={f} products={products ?? []} />}
       {/* Keyed by the URL, so every tab, page or search plays its entrance again. */}
       <div key={href(page)} className="flex flex-col gap-4">
         {table}
@@ -83,73 +83,95 @@ async function Dashboard({ q }: { q: z.infer<typeof Query> }) {
 /** Search box and filters, sent as a GET form: the URL holds them, and the database does the searching. */
 function Filters({ tab, f, products }: { tab: Tab; f: AdminFilters; products: string[] }) {
   const { extra, search, dates } = tabFilters[tab];
-  const field =
-    "h-10 rounded-xl border border-line-strong bg-canvas px-3 text-sm text-fg transition focus:border-brand focus:ring-4 focus:ring-brand/15 focus:outline-none";
-  const label = "flex flex-col gap-1 text-xs font-medium text-subtle";
-  const active = Object.values(f).some((v) => v !== undefined && v !== "");
+  const pill =
+    "h-10 rounded-xl border border-transparent bg-surface px-3 text-sm text-fg transition hover:bg-surface-2 focus:border-brand focus:bg-canvas focus:ring-4 focus:ring-brand/15 focus:outline-none";
+  const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  // Applied filters as chips; each links to the same view without that filter.
+  const chips = (
+    [
+      ["q", f.q && `“${f.q}”`],
+      ["product", f.product],
+      ["mode", f.mode && `${f.mode[0]!.toUpperCase()}${f.mode.slice(1)}`],
+      ["rating", f.rating && `${f.rating} ★`],
+      ["from", f.from && `From ${day(f.from)}`],
+      ["to", f.to && `Until ${day(f.to)}`],
+    ] as const
+  ).filter((c): c is readonly [keyof AdminFilters, string] => !!c[1]);
+  const without = (k: keyof AdminFilters) => {
+    const params = new URLSearchParams({ tab });
+    for (const [key, v] of Object.entries(f)) if (key !== k && v !== undefined && v !== "") params.set(key, String(v));
+    return `/admin?${params}`;
+  };
   return (
-    <Form action="/admin" className="mm-in flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-canvas p-4 shadow-panel">
-      <input type="hidden" name="tab" value={tab} />
-      <label className={cn(label, "min-w-64 flex-1")}>
-        Search
-        <input type="search" name="q" defaultValue={f.q} placeholder={`Search ${search}…`} className={field} />
-      </label>
-      {extra.includes("product") && (
-        <label className={label}>
-          Product
-          <select name="product" defaultValue={f.product ?? ""} className={field}>
+    <Form action="/admin" className="mm-in flex flex-col gap-2 rounded-2xl border border-line bg-canvas p-2 shadow-panel">
+      {/* Keyed by the applied filters (a plain element, not the component), so Clear also empties the fields. */}
+      <div key={JSON.stringify(f)} className="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="tab" value={tab} />
+        <label className="relative flex min-w-64 flex-1 items-center">
+          <span className="sr-only">Search</span>
+          <svg aria-hidden viewBox="0 0 20 20" className="pointer-events-none absolute left-3 size-4 text-subtle">
+            <circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" strokeWidth="2" />
+            <path d="m14 14 4 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <input type="search" name="q" defaultValue={f.q} placeholder={`Search ${search}…`} className={cn(pill, "w-full pl-9")} />
+        </label>
+        {extra.includes("product") && (
+          <select name="product" aria-label="Product" defaultValue={f.product ?? ""} className={pill}>
             <option value="">All products</option>
             {products.map((p) => (
               <option key={p}>{p}</option>
             ))}
           </select>
-        </label>
-      )}
-      {extra.includes("mode") && (
-        <label className={label}>
-          Mode
-          <select name="mode" defaultValue={f.mode ?? ""} className={field}>
+        )}
+        {extra.includes("mode") && (
+          <select name="mode" aria-label="Mode" defaultValue={f.mode ?? ""} className={pill}>
             <option value="">Any mode</option>
             <option value="assisted">Assisted</option>
             <option value="solo">Solo</option>
           </select>
-        </label>
-      )}
-      {extra.includes("rating") && (
-        <label className={label}>
-          Rating
-          <select name="rating" defaultValue={f.rating ?? ""} className={field}>
+        )}
+        {extra.includes("rating") && (
+          <select name="rating" aria-label="Rating" defaultValue={f.rating ?? ""} className={pill}>
             <option value="">Any rating</option>
             {[5, 4, 3, 2, 1].map((n) => (
               <option key={n} value={n}>
-                {"★".repeat(n)} ({n})
+                {"★".repeat(n)} {n}
               </option>
             ))}
           </select>
-        </label>
-      )}
-      <label className={label}>
-        {dates} from
-        <input type="date" name="from" defaultValue={f.from} className={field} />
-      </label>
-      <label className={label}>
-        to
-        <input type="date" name="to" defaultValue={f.to} className={field} />
-      </label>
-      <SubmitButton className="relative h-10 rounded-xl bg-brand px-5 text-sm font-semibold text-white shadow-glow transition hover:bg-brand-hover active:scale-95 disabled:opacity-70" />
-      {active && (
-        <NavLink
-          href={`/admin?tab=${tab}`}
-          className="flex h-10 items-center rounded-xl border border-line-strong px-4 text-sm font-medium text-muted transition hover:border-brand hover:text-fg"
-        >
-          Clear
-        </NavLink>
+        )}
+        <div className="flex h-10 items-center gap-1 rounded-xl bg-surface pr-1 pl-3 text-sm">
+          <span className="text-xs font-medium whitespace-nowrap text-subtle">{dates}</span>
+          <input type="date" name="from" aria-label={`${dates} from`} defaultValue={f.from} className="rounded-lg bg-transparent px-1.5 py-1 text-fg focus:bg-canvas focus:outline-none" />
+          <span className="text-subtle">→</span>
+          <input type="date" name="to" aria-label={`${dates} to`} defaultValue={f.to} className="rounded-lg bg-transparent px-1.5 py-1 text-fg focus:bg-canvas focus:outline-none" />
+        </div>
+        <SubmitButton className="h-10 rounded-xl bg-brand px-5 text-sm font-semibold text-white shadow-glow transition hover:bg-brand-hover active:scale-95 disabled:opacity-70" />
+      </div>
+      {chips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-1 pt-2 text-xs">
+          <span className="mr-1 text-subtle">Filtered by</span>
+          {chips.map(([k, text]) => (
+            <NavLink
+              key={k}
+              href={without(k)}
+              aria-label={`Remove filter ${text}`}
+              className="group flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft py-0.5 pr-1.5 pl-2.5 font-medium text-brand-light transition hover:border-brand"
+            >
+              {text}
+              <span aria-hidden className="text-brand/60 transition group-hover:text-brand">✕</span>
+            </NavLink>
+          ))}
+          <NavLink href={`/admin?tab=${tab}`} className="ml-1 font-medium text-muted underline-offset-2 hover:text-fg hover:underline">
+            Clear all
+          </NavLink>
+        </div>
       )}
     </Form>
   );
 }
 
-/** The report view/** The report view: headline numbers with trends, then charts of activity, conversion, products, ratings and timing. */
+/** The report view: headline numbers with trends, then charts of activity, conversion, products, ratings and timing. */
 async function overview() {
   const [clients, bookings, demos, fb] = await Promise.all([
     adminFetch("/clients", z.array(Client)),
