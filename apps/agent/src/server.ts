@@ -5,12 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { DemoSession } from './agent.ts';
 import { joinCall } from './livekit.ts';
-import { PUBLIC_WEB_URL } from './calendar.ts';
+import { bookingConfig, PUBLIC_WEB_URL } from './calendar.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
 import { PASSCODE_HEADER, passcodeOk } from './guards.ts';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { readFileSync } from 'node:fs';
 
 // Diagnostics: everything (Deepgram sockets, TTS, LLM calls, LiveKit frames) shares this one thread.
 // If it stalls, the agent looks frozen and deaf, so log any 5s window whose worst stall tops 100ms.
@@ -18,7 +19,14 @@ const loopDelay = monitorEventLoopDelay({ resolution: 10 });
 loopDelay.enable();
 setInterval(() => {
 	const maxMs = Math.round(loopDelay.max / 1e6);
-	if (maxMs > 100) log('server', 'perf.loop_lag', { maxMs, p99Ms: Math.round(loopDelay.percentile(99) / 1e6), meanMs: Math.round(loopDelay.mean / 1e6), sessions: sessions.size });
+	if (maxMs > 100) {
+		const mem = process.memoryUsage(); // MB; rss/external/arrayBuffers climbing with the lag = GC pressure from frames
+		const mb = (n: number) => Math.round(n / 1048576);
+		log('server', 'perf.loop_lag', {
+			maxMs, p99Ms: Math.round(loopDelay.percentile(99) / 1e6), meanMs: Math.round(loopDelay.mean / 1e6), sessions: sessions.size,
+			rssMb: mb(mem.rss), heapMb: mb(mem.heapUsed), externalMb: mb(mem.external), arrayBuffersMb: mb(mem.arrayBuffers),
+		});
+	}
 	loopDelay.reset();
 }, 5000).unref();
 
@@ -44,7 +52,24 @@ app.use(express.json({ limit: '1mb' }));
 // Agent console for watching and chatting with the agent: open http://localhost:PORT/
 // Not served once DEMO_PASSCODE is set (a public deployment): it would be an open door around the passcode.
 if (!process.env.DEMO_PASSCODE) app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
-app.get('/health', (_req, res) => void res.json({ ok: true, sessions: sessions.size }));
+// Container memory (cgroup v2, Linux only): usedMB is what the processes really hold; cacheMB is file cache
+// the kernel frees on demand, which hosting dashboards count as "memory" too.
+const memory = () => {
+	try {
+		const stat = Object.fromEntries(readFileSync('/sys/fs/cgroup/memory.stat', 'utf8').trim().split('\n').map((l) => l.split(' ')));
+		return { usedMB: Math.round(Number(stat.anon) / 2 ** 20), cacheMB: Math.round(Number(stat.file) / 2 ** 20) };
+	} catch {
+		return undefined;
+	}
+};
+// booking: on/off flags only (no addresses or ids), so a live deploy's invite setup can be checked from a browser.
+app.get('/health', (_req, res) => {
+	const b = bookingConfig();
+	res.json({ ok: true, sessions: sessions.size, memory: memory(), booking: { calendar: b.calendar, email: b.email, teamInvites: b.teamInvites, publicWebUrl: b.publicWebUrl } });
+});
+// Once at startup: what booking and team invites will use, so a missing variable shows up before the first call.
+log('server', 'booking.config', bookingConfig());
+
 // Starting a session and briefs need the passcode (sent by the web app's server). Everything under
 // /sessions/<id> needs the session id instead: a random UUID only the page that started it knows.
 const needPasscode: express.RequestHandler = (req, res, next) =>
@@ -78,6 +103,7 @@ app.post('/sessions', needPasscode, async (req, res) => {
 	sessions.set(session.id, session);
 	// The web app names rooms demo-<its session id>, and its join page is /join/<that id>.
 	if (body.data.room?.startsWith('demo-')) session.joinLink = `${PUBLIC_WEB_URL}/join/${body.data.room.slice('demo-'.length)}`;
+	log(session.id, 'call.join_link', { room: body.data.room, joinLink: session.joinLink ?? null });
 	if (body.data.room) {
 		try {
 			session.call = await joinCall(session.id, body.data.room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from));
@@ -150,7 +176,7 @@ app.use((err: Error, req: express.Request, res: express.Response, _next: express
 	res.status(500).json({ error: err.message });
 });
 
-// AGENT_PORT (shared apps/.env), else PORT; 4100 so it never clashes with apps/api on 4000.
+// AGENT_PORT (shared apps/.env), else PORT; 4100 by default.
 const port = Number(process.env.AGENT_PORT ?? process.env.PORT ?? 4100);
 // Express 5 hands listen errors (e.g. port in use) to this callback instead of throwing.
 const server = app.listen(port, (err) => {
@@ -177,7 +203,12 @@ server.on('upgrade', (req, socket, head) => {
 		clearTimeout(c.reap);
 		c.open++;
 		// Skip frames while the console is behind (slow link), so the view stays live instead of lagging.
-		const stop = watchScreen(() => session.cdpPort, (data) => ws.readyState === ws.OPEN && ws.bufferedAmount < 1_000_000 && ws.send(JSON.stringify({ type: 'frame', data })));
+		// In a LiveKit call the page shows the video track and only needs these frames until it plays: 1 fps is enough.
+		const stop = watchScreen(
+			() => session.cdpPort,
+			(data) => ws.readyState === ws.OPEN && ws.bufferedAmount < 1_000_000 && ws.send(JSON.stringify({ type: 'frame', data })),
+			session.call ? 1000 : 0,
+		);
 		ws.on('close', () => {
 			stop();
 			if (--c.open) return;

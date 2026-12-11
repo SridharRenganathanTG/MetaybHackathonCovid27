@@ -25,29 +25,31 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
 
 ## 1. Railway (agent)
 1. Create a project with **New Project → Deploy from GitHub repo**, using this repo on the `main` branch.
-2. Open the service, go to **Settings → Config-as-code**, and set the file path to `apps/agent/railway.json`. That file sets:
+2. Leave **Root Directory** empty (the repo root). Railway reads `railway.json` at the repo root on its own; no dashboard setting is needed. The build log must say it is using the **Dockerfile**. If it says Railpack or Nixpacks, Railway is running the root `npm start` instead, which starts the web app and crashes the agent. That file sets:
    - the build: `apps/agent/Dockerfile`, with the repo root as context;
    - the health check: `/health`;
    - redeploys only when `apps/agent/**` changes.
-3. Under **Settings → Networking**, click **Generate Domain**. You get `https://<agent>.up.railway.app`.
+3. Under **Settings → Networking**, click **Generate Domain** and enter **4100** as the target port. You get `https://<agent>.up.railway.app`.
 4. Set these **Variables**:
 
    | Variable | Value |
    |---|---|
+   | `PORT` | `4100`, the same as the domain's target port |
    | `DEMO_PASSCODE` | the shared passcode |
-   | `WEB_URL` | `https://<web>.vercel.app` (from step 2) |
+   | `WEB_URL` | `https://<web>.vercel.app` (from step 2). Join links sent to experts use it too |
    | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_FALLBACK_MODEL` | as in `apps/.env` |
    | `DEEPGRAM_API_KEY`, `TTS_VOICE` | as in `apps/.env` |
    | `LLM_TIMEOUT_MS`, `MAX_SNAPSHOT_CHARS` | optional, as in `apps/.env` |
    | `AGENT_ALLOW_ANY_SITE` | optional, `0` keeps the agent on the demo's own site |
+   | `TEAM_INVITE_EMAILS`, `SMTP_USER`, `BREVO_API_KEY` | optional: the agent emails experts the join link when it brings them in. Railway blocks SMTP below the Pro plan, so use a Brevo API key, not `SMTP_PASS`. `SMTP_USER` must be a verified sender in Brevo |
 
    Don't set:
-   - `AGENT_PORT`, because Railway injects `PORT` and the agent uses it;
+   - `AGENT_PORT`, because `PORT` above already sets the port;
    - `BROWSER_HEADLESS`, because there's no screen in the container;
    - the Google Calendar variables, because they need a local credentials file, so booking stays off.
 
 ## 2. Vercel (web)
-1. Create a project with **Add New → Project**, import this repo, and set **Root Directory** to `apps/web`. The framework is detected as Next.js.
+1. Create a project with **Add New → Project**, import this repo, and set **Root Directory** to `apps/web`. Check that **Framework Preset** is **Next.js**. If the root directory is wrong, Vercel builds nothing and every page shows Vercel's own `404 NOT_FOUND`.
 2. Set these **Environment Variables** for Production:
 
    | Variable | Value |
@@ -73,7 +75,18 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
 - From a second device, open the expert invite link, enter the passcode, and join. All three of you should hear each other.
 - If the call never starts, check Railway's **Deploy Logs**. `Could not get a LiveKit token` means `WEB_URL` is wrong or the passcodes differ.
 
+## 5. Database and /admin
+The web app stores clients, bookings and conversations in Postgres and serves `/admin` and `/api/v1/*` itself; there is no separate API service.
+
+1. Create the tables once, from your machine, against the production database:
+   `DATABASE_URL=<prod url> npm run db:push --workspace=apps/web`
+2. Optional sample data: `DATABASE_URL=<prod url> npm run db:seed --workspace=apps/web` (remove it with `-- --clear`).
+3. Open `https://<web>.vercel.app/admin`.
+
+**Admin login.** The first login on an empty `admin_users` table creates `admin` with `ADMIN_BOOTSTRAP_PASSWORD` (or `admin` when unset). There is no change-password screen yet. To change a password, or add an admin, run this against the production database:
+`DATABASE_URL=<prod url> npm run admin:set-password --workspace=apps/web -- admin "<new password>"`
+
 ## Limits
 - **One agent replica.** Sessions live in memory, so don't scale Railway past 1.
-- **Railway trial:** $5 of credit for 30 days and a 1 GB memory cap. Each call runs its own Chrome, so plan on about one call at a time. The Hobby plan removes the cap.
+- **Railway trial:** $5 of credit for 30 days and a 1 GB memory cap. Each call runs its own browser (Chrome's headless shell): about 400 MB for the whole agent during a call, so two calls fit at a time. The Hobby plan removes the cap.
 - **Briefs** (the handoff notes between prospect and expert) live in the agent's memory and are lost on redeploy.

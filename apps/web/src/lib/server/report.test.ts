@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildReport } from "./report.js";
+import { buildReport } from "./report";
 
 test("buildReport finds questions, confusion and human step-ins", () => {
   const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s));

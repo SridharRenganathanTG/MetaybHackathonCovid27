@@ -3,6 +3,7 @@ import { agentHeaders } from "@/lib/access";
 import { nameFromUrl, normalizeUrl } from "@/lib/demo/url";
 import { assignOwner, briefFor, freeOwners, mem, upcomingSlots, type Booking } from "@/lib/demo/scheduling";
 import { departments, type Department } from "@/lib/demo/types";
+import { saveBooking } from "@/lib/server/data";
 
 /**
  * GET /api/bookings?department=sales → every slot with its status: free, booked (a demo is already there) or
@@ -79,5 +80,7 @@ export async function POST(req: Request) {
       body: JSON.stringify(brief),
     }).catch(() => {});
   }
+  // Keep a permanent copy in Postgres for /admin; a database problem doesn't fail the booking.
+  await saveBooking(booking).catch((err) => console.error("[api/bookings] could not save to the database:", err));
   return Response.json(booking, { status: 201 });
 }

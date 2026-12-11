@@ -13,7 +13,8 @@ import { AskInput, Participants, TranscriptFeed } from "./call-layout";
 import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
 import { loadProspect, rememberProspect, type Prospect } from "@/lib/demo/prospect";
-import { badTags, goodTags, saveFeedback, saveReport, type CallReport } from "@/lib/demo/report";
+import { saveReport, type CallReport } from "@/lib/demo/report";
+import { recordDemo, recordLine } from "@/lib/demo/record";
 import { TeammateCard } from "./teammate-card";
 
 type Caption = { speaker: Speaker; name: string; text: string; at: number };
@@ -100,6 +101,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     const id = ++lineId.current;
     const at = spokenAt ?? Date.now();
     if (spokenAt !== undefined) spokenLines.current.add(id);
+    recordLine(sessionId, { speaker, name, text, at });
     setLines((prev) => {
       const i = prev.findLastIndex((l) => l.at <= at);
       const before = prev[i];
@@ -116,7 +118,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       }
       return [...prev.slice(0, i + 1), { id, speaker, name, text, at }, ...prev.slice(i + 1)];
     });
-  }, []);
+  }, [sessionId]);
 
   const showCaption = useCallback((speaker: Speaker, name: string, text: string) => {
     setCaption({ speaker, name, text, at: Date.now() });
@@ -338,6 +340,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (!ended || reportSaved.current || !startedAt) return;
     reportSaved.current = true;
+    recordLine(sessionId, { speaker: "system", kind: "session_ended", text: "Call ended" });
     saveReport({
       sessionId,
       product: target?.name ?? "StockPilot",
@@ -414,6 +417,15 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     const chosen = chosenUrl ? { url: chosenUrl, name: nameFromUrl(chosenUrl) } : undefined;
     if (chosen) setTarget((t) => (t ? { ...t, ...chosen } : t));
     const agent = createDemoAgent(sessionId, chosen);
+    const demo = { ...getDemoTarget(), ...chosen };
+    const p = prospectRef.current;
+    recordDemo(sessionId, {
+      name: p?.name,
+      email: p?.email,
+      company: p?.company,
+      productUrl: demo.url || p?.url,
+      productName: demo.name,
+    });
     agentRef.current = agent;
     setLive(agent.kind === "live");
     if (agent.kind === "mock" && "speechSynthesis" in window) {

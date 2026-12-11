@@ -1,10 +1,13 @@
 // Email fallback: when Google Calendar can't be used (not set up, or its call fails), invites go out as an
-// email with an invite.ics attached, sent through Gmail SMTP with an App Password. Off unless SMTP_USER/SMTP_PASS are set.
+// email with an invite.ics attached. Sent through Brevo's HTTPS API when BREVO_API_KEY is set (hosts like Railway
+// block outbound SMTP), else Gmail SMTP with an App Password. Off unless SMTP_USER plus a key or password are set.
 import nodemailer from 'nodemailer';
 import { randomUUID } from 'node:crypto';
+import { errInfo, log } from './log.ts';
 
 const USER = process.env.SMTP_USER;
-export const mailEnabled = !!(USER && process.env.SMTP_PASS);
+const BREVO_KEY = process.env.BREVO_API_KEY;
+export const mailEnabled = !!(USER && (BREVO_KEY || process.env.SMTP_PASS));
 
 let transport: ReturnType<typeof nodemailer.createTransport> | undefined;
 
@@ -52,17 +55,50 @@ export function buildIcs(m: Invite & { organizer: string; uid?: string }) {
 	].map(fold).join('\r\n');
 }
 
+/** Brevo's transactional API over HTTPS. The sender (SMTP_USER) must be a verified sender in Brevo. */
+async function sendBrevo(m: { to: string[]; subject: string; text: string; ics: string }) {
+	const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+		method: 'POST',
+		headers: { 'api-key': BREVO_KEY!, 'content-type': 'application/json', accept: 'application/json' },
+		body: JSON.stringify({
+			sender: { name: 'MetaMate', email: USER },
+			to: m.to.map((email) => ({ email })),
+			subject: m.subject,
+			textContent: m.text,
+			attachment: [{ name: 'invite.ics', content: Buffer.from(m.ics).toString('base64') }],
+		}),
+		signal: AbortSignal.timeout(15_000),
+	});
+	const body = (await res.json().catch(() => ({}))) as { messageId?: string; message?: string };
+	if (!res.ok) throw Object.assign(new Error(`Brevo HTTP ${res.status}: ${body.message ?? 'no details'}`), { responseCode: res.status });
+	return { messageId: body.messageId, accepted: m.to, rejected: [] as string[], response: `brevo ${res.status}` };
+}
+
 /** Emails the invite with invite.ics attached. */
 export async function emailInvite(m: Invite) {
-	if (!mailEnabled) throw new Error('SMTP_USER / SMTP_PASS are not set');
-	transport ??= nodemailer.createTransport({ service: 'gmail', auth: { user: USER, pass: process.env.SMTP_PASS } });
+	if (!mailEnabled) throw new Error('SMTP_USER plus BREVO_API_KEY or SMTP_PASS are not set');
 	const when = m.start.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short', timeZone: process.env.CALENDAR_TIMEZONE || undefined });
-	const info = await transport.sendMail({
-		from: `MetaMate <${USER}>`,
-		to: m.to,
-		subject: m.summary,
-		text: `${m.summary}\nWhen: ${when}\n${m.location ? `Where: ${m.location}\n` : ''}\n${m.description}\n\nThe attached invite.ics adds it to your calendar.`,
-		icalEvent: { filename: 'invite.ics', method: 'REQUEST', content: buildIcs({ ...m, organizer: USER! }) },
-	});
-	return { ok: true, text: `emailed to ${m.to.join(', ')} (${info.messageId})` };
+	const t = Date.now();
+	log('mail', 'mail.send', { via: BREVO_KEY ? 'brevo' : 'smtp', from: USER, to: m.to, subject: m.summary, start: m.start.toISOString(), location: m.location });
+	try {
+		const text = `${m.summary}\nWhen: ${when}\n${m.location ? `Where: ${m.location}\n` : ''}\n${m.description}\n\nThe attached invite.ics adds it to your calendar.`;
+		const ics = buildIcs({ ...m, organizer: USER! });
+		const info = BREVO_KEY
+			? await sendBrevo({ to: m.to, subject: m.summary, text, ics })
+			: await (transport ??= nodemailer.createTransport({ service: 'gmail', auth: { user: USER, pass: process.env.SMTP_PASS } })).sendMail({
+				from: `MetaMate <${USER}>`,
+				to: m.to,
+				subject: m.summary,
+				text,
+				icalEvent: { filename: 'invite.ics', method: 'REQUEST', content: ics },
+			});
+		// Gmail can accept the message but reject some recipients: both lists matter when someone "never got it".
+		log('mail', info.rejected.length ? 'mail.sent_partial_failed' : 'mail.sent', { to: m.to, ms: Date.now() - t, messageId: info.messageId, accepted: info.accepted, rejected: info.rejected, response: info.response });
+		return { ok: true, text: `emailed to ${m.to.join(', ')} (${info.messageId})` };
+	} catch (e: any) {
+		// EAUTH = wrong or missing app password. ETIMEDOUT / ECONNECTION = the host blocks outbound SMTP:
+		// Railway does on Free/Trial/Hobby plans (SMTP needs Pro): set BREVO_API_KEY there to send over HTTPS.
+		log('mail', 'mail.send_failed', { to: m.to, ms: Date.now() - t, ...errInfo(e), command: e?.command, responseCode: e?.responseCode, response: e?.response });
+		throw e;
+	}
 }
