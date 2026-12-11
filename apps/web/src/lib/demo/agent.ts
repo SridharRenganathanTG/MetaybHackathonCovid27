@@ -34,7 +34,10 @@ export function getDemoTarget(): DemoTarget {
  */
 export function createDemoAgent(sessionId: string, chosen?: { url: string; name: string }): DemoAgent {
   const target = chosen ? { ...getDemoTarget(), ...chosen } : getDemoTarget();
-  const wsBase = process.env.NEXT_PUBLIC_AGENT_WS_URL;
+  const configured = process.env.NEXT_PUBLIC_AGENT_WS_URL;
+  // On another device "localhost" is that device: use this page's own origin, which start-lan proxies to the agent.
+  const remote = configured?.includes("localhost") && !["localhost", "127.0.0.1"].includes(location.hostname);
+  const wsBase = remote ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}` : configured;
   if (target.mode === "mock" || !wsBase) return new MockDemoAgent();
   // The agent's screen comes to this page through LiveKit (room demo-<id>). Set NEXT_PUBLIC_AGENT_JOIN_LIVEKIT=0 to turn it off.
   const room = process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "0" ? undefined : roomFor(sessionId);
