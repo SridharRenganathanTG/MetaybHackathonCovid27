@@ -25,29 +25,31 @@ If `DEMO_PASSCODE` is unset, nothing is gated. That is the local dev default.
 
 ## 1. Railway (agent)
 1. Create a project with **New Project → Deploy from GitHub repo**, using this repo on the `main` branch.
-2. Open the service, go to **Settings → Config-as-code**, and set the file path to `apps/agent/railway.json`. That file sets:
+2. Leave **Root Directory** empty (the repo root). Railway reads `railway.json` at the repo root on its own; no dashboard setting is needed. The build log must say it is using the **Dockerfile**. If it says Railpack or Nixpacks, Railway is running the root `npm start` instead, which starts the web app and crashes the agent. That file sets:
    - the build: `apps/agent/Dockerfile`, with the repo root as context;
    - the health check: `/health`;
    - redeploys only when `apps/agent/**` changes.
-3. Under **Settings → Networking**, click **Generate Domain**. You get `https://<agent>.up.railway.app`.
+3. Under **Settings → Networking**, click **Generate Domain** and enter **4100** as the target port. You get `https://<agent>.up.railway.app`.
 4. Set these **Variables**:
 
    | Variable | Value |
    |---|---|
+   | `PORT` | `4100`, the same as the domain's target port |
    | `DEMO_PASSCODE` | the shared passcode |
-   | `WEB_URL` | `https://<web>.vercel.app` (from step 2) |
+   | `WEB_URL` | `https://<web>.vercel.app` (from step 2). Join links sent to experts use it too |
    | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_FALLBACK_MODEL` | as in `apps/.env` |
    | `DEEPGRAM_API_KEY`, `TTS_VOICE` | as in `apps/.env` |
    | `LLM_TIMEOUT_MS`, `MAX_SNAPSHOT_CHARS` | optional, as in `apps/.env` |
    | `AGENT_ALLOW_ANY_SITE` | optional, `0` keeps the agent on the demo's own site |
+   | `TEAM_INVITE_EMAILS`, `SMTP_USER`, `SMTP_PASS` | optional: the agent emails experts the join link when it brings them in |
 
    Don't set:
-   - `AGENT_PORT`, because Railway injects `PORT` and the agent uses it;
+   - `AGENT_PORT`, because `PORT` above already sets the port;
    - `BROWSER_HEADLESS`, because there's no screen in the container;
    - the Google Calendar variables, because they need a local credentials file, so booking stays off.
 
 ## 2. Vercel (web)
-1. Create a project with **Add New → Project**, import this repo, and set **Root Directory** to `apps/web`. The framework is detected as Next.js.
+1. Create a project with **Add New → Project**, import this repo, and set **Root Directory** to `apps/web`. Check that **Framework Preset** is **Next.js**. If the root directory is wrong, Vercel builds nothing and every page shows Vercel's own `404 NOT_FOUND`.
 2. Set these **Environment Variables** for Production:
 
    | Variable | Value |
