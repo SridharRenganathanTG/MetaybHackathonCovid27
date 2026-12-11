@@ -699,7 +699,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
               </div>
             )}
             {(product || demo) && (
-              <div className="absolute top-3 left-3 z-10 hidden max-w-sm flex-col gap-2 md:flex">
+              <div className={cn("absolute left-3 z-10 hidden max-w-sm flex-col gap-2 md:flex", demo ? "bottom-3" : "top-3")}>
                 {product && !demo && <ProductCard product={product} />}
                 {demo && (
                   <DemoProgress

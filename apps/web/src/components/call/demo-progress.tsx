@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { cn } from "@/lib/cn";
 import type { DemoItem, PrepStage, PreparedProduct, WorkflowView } from "@/lib/demo/types";
 
@@ -113,11 +114,40 @@ export function DemoProgress({
   outcome: string | null;
   narration: string | null;
 }) {
+  // Collapsed by default: a small pill that keeps the product itself in view. Counted in screens, not internal steps.
+  const [open, setOpen] = useState(false);
+  void step;
+  const done = items.filter((i) => i.status !== "pending" && i.status !== "active").length;
+  const current = items.find((i) => i.status === "active") ?? null;
+  const summary = outcome
+    ? `Demo ${outcomeLabel(outcome)}`
+    : items.length > 0
+      ? `Showing ${Math.min(done + 1, items.length)} of ${items.length}${current ? ` · ${current.name}` : ""}`
+      : "Planning the walkthrough";
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title="Show the walkthrough plan"
+        className="flex max-w-72 cursor-pointer items-center gap-2 rounded-full border border-line bg-canvas/85 px-3 py-1.5 text-xs text-fg shadow-panel backdrop-blur-xl"
+      >
+        <span className={cn("size-2 shrink-0 rounded-full", outcome ? "bg-brand-light" : "animate-pulse bg-brand")} />
+        <span className="truncate">{summary}</span>
+      </button>
+    );
+  }
   return (
     <div className="w-72 rounded-2xl border border-line bg-canvas/90 p-4 shadow-panel backdrop-blur-xl">
-      <div className="text-[10px] font-semibold tracking-wider text-subtle uppercase">
-        {outcome ? `Demo ${outcomeLabel(outcome)}` : `Step ${Math.min(step, workflow.steps)} of ${workflow.steps}`}
-      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        title="Hide"
+        className="flex w-full cursor-pointer items-center justify-between text-[10px] font-semibold tracking-wider text-subtle uppercase"
+      >
+        <span>{summary}</span>
+        <span aria-hidden>▾</span>
+      </button>
       <p className="mt-1 line-clamp-2 text-sm text-fg">{workflow.requirement}</p>
       {items.length > 0 && (
         <ol className="mt-2.5 flex flex-col gap-1.5">
