@@ -119,15 +119,24 @@ export const Availability = z.discriminatedUnion("enabled", [
 
 /**
  * The team calendar's busy times, from the agent (it holds the Google Calendar credentials).
- * { enabled: false } = calendar not set up on the agent; null = agent or calendar not reachable.
+ * { enabled: false } = calendar not set up on the agent; { error } = why the busy times couldn't be read.
  */
-export async function teamAvailability(from: Date, to: Date) {
-  const url = `${process.env.AGENT_URL ?? "http://localhost:4100"}/availability?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`;
+export async function teamAvailability(from: Date, to: Date): Promise<z.infer<typeof Availability> | { error: string }> {
+  const agent = process.env.AGENT_URL ?? "http://localhost:4100";
+  const url = `${agent}/availability?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })}`;
+  let res: Response;
   try {
-    const res = await fetch(url, { headers: agentHeaders(), cache: "no-store", signal: AbortSignal.timeout(8000) });
-    const parsed = res.ok ? Availability.safeParse(await res.json()) : null;
-    return parsed?.success ? parsed.data : null;
-  } catch {
-    return null;
+    res = await fetch(url, { headers: agentHeaders(), cache: "no-store", signal: AbortSignal.timeout(8000) });
+  } catch (e) {
+    const timedOut = e instanceof Error && e.name === "TimeoutError";
+    return { error: timedOut ? `the agent at ${agent} took over 8 s to answer` : `the agent isn't running at ${agent}` };
   }
+  const body: unknown = await res.json().catch(() => null);
+  if (res.status === 404) return { error: `the agent at ${agent} has no /availability endpoint yet: redeploy the agent` };
+  if (!res.ok) {
+    const why = z.object({ error: z.string() }).safeParse(body);
+    return { error: `the agent answered ${res.status}${why.success ? `: ${why.data.error}` : ""}` };
+  }
+  const parsed = Availability.safeParse(body);
+  return parsed.success ? parsed.data : { error: "the agent's answer wasn't in the expected shape" };
 }
