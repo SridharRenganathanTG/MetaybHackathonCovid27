@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /**
  * Voice in and out with browser APIs only (Chrome works best).
@@ -65,8 +65,12 @@ function safely(fn: () => void) {
   }
 }
 
+/** For useSyncExternalStore: browser capabilities never change while the page is open. */
+const noSubscription = () => () => {};
+
 export function useSpeech({ onFinal, lang = "en-IN" }: { onFinal: (text: string) => void; lang?: string }) {
-  const [sttSupported, setSttSupported] = useState(false);
+  // Whether this browser has speech recognition: fixed for the page's life, false during the server render.
+  const sttSupported = useSyncExternalStore(noSubscription, () => Boolean(getRecognitionCtor()), () => false);
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
   const [speaking, setSpeaking] = useState(false);
@@ -86,7 +90,6 @@ export function useSpeech({ onFinal, lang = "en-IN" }: { onFinal: (text: string)
     if ("speechSynthesis" in window) window.speechSynthesis.getVoices(); // loads the voice list early
 
     const Ctor = getRecognitionCtor();
-    setSttSupported(Boolean(Ctor));
     if (!Ctor) return;
 
     const rec = new Ctor();

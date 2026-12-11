@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Image from "next/image";
 import { HeroBackdrop } from "@/components/brand/hero-backdrop";
 import { Logo, LogoMark } from "@/components/brand/logo";

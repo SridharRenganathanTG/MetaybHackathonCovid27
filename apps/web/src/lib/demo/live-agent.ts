@@ -1,10 +1,11 @@
 import {
-  departmentLabel,
   departments,
   type BrowserAction,
   type DemoAgent,
   type DemoEvent,
   type Department,
+  type PrepStage,
+  type StepStatus,
 } from "./types";
 
 /**
@@ -18,19 +19,71 @@ import {
 // The worklet sends a frame every 80ms; this long without one means the mic died.
 const MIC_SILENT_MS = 3000;
 
+type PrepareWire =
+  | { type: "stage"; stage: PrepStage; status: "started" | "completed"; ms?: number }
+  | { type: "done"; data: PrepareResult }
+  | { type: "error"; error?: { code?: string; message?: string; details?: { stage?: string } } };
+
+type PrepareResult = {
+  graphId: string;
+  product: {
+    displayName: string;
+    category: string | null;
+    businessPurpose: string | null;
+    signInRequired?: boolean;
+  };
+  readiness: { demoReady: { name: string }[]; needsAssistance: { name: string }[] };
+  exploration: { pages: number };
+  timings: { totalMs: number };
+};
+
 type AgentWireEvent =
   | { type: "frame"; data: string }
   | { type: "transcript"; text: string }
   | { type: "user"; text: string; startedMsAgo?: number }
   | { type: "stop_audio" }
-  | { type: "say"; text: string; filler?: boolean }
+  /** source "workflow": narration of a step whose page check passed (apps/agent/src/executor.ts). */
+  | { type: "say"; text: string; filler?: boolean; source?: "workflow"; stepId?: string }
   | { type: "action"; name: string; args: Record<string, unknown>; ok: boolean }
-  | { type: "escalate"; department: string; reason: string; briefing: string }
+  | { type: "escalate"; department: string; reason: string; briefing: string; escalationId?: string; joinLink?: string }
+  | {
+      type: "workflow.planned";
+      workflowId: string;
+      requirement: string;
+      objectives: { text: string; coverage: string }[];
+      steps: number;
+      browserSteps: number;
+      escalations: number;
+    }
+  | {
+      type: "workflow.step";
+      workflowId: string;
+      stepId: string;
+      sequence: number;
+      stepType: string;
+      status: StepStatus;
+      capabilityName: string | null;
+      detail?: string;
+    }
+  | {
+      type: "workflow.finished";
+      workflowId: string;
+      outcome: string;
+      verified: string[];
+      failed: string[];
+      skipped: string[];
+      escalations: number;
+      ms: number;
+    }
   | {
       type: "done";
       response: { message?: string; narration?: string[]; stopped?: string };
     }
-  | { type: "error"; error: string };
+  | { type: "error"; error: string }
+  /** Phase 7: the agent saw an expert connect to the LiveKit room (its own ParticipantConnected event). */
+  | { type: "human.joined"; name: string; role: string; escalationId: string }
+  | { type: "human.left" | "human.handback"; name: string; escalationId: string }
+  | { type: "invite"; escalationId?: string; department: string; status: "sending" | "sent" | "failed" | "skipped"; via?: "calendar" | "email"; recipients?: number; reason?: string };
 
 import type { Room } from "livekit-client";
 
@@ -43,7 +96,16 @@ export type LiveAgentOptions = {
   wsBase: string;
   /** LiveKit room: the agent publishes its browser there as a screen share, and this page plays it. */
   room?: string;
+  /**
+   * Graph mode (default): the discovery API prepares the product first, and MetaMate demos only what
+   * its capability graph allows. Off: the original free browsing mode.
+   */
+  graph?: boolean;
+  /** A demo account for a product behind a login. Held in memory for this session only, never stored. */
+  signIn?: SignIn;
 };
+
+export type SignIn = { username: string; password: string };
 
 export class LiveDemoAgent implements DemoAgent {
   readonly kind = "live" as const;
@@ -51,6 +113,9 @@ export class LiveDemoAgent implements DemoAgent {
   private emit: (e: DemoEvent) => void = () => {};
   private ws: WebSocket | null = null;
   private sessionId: string | null = null;
+  private sessionToken: string | null = null;
+  private graphId: string | null = null;
+  private prepAbort: AbortController | null = null;
   private closed = false;
   private gen = 0; // React may connect twice in development; only the newest connection may proceed
   private lastQuestion = "";
@@ -137,9 +202,16 @@ export class LiveDemoAgent implements DemoAgent {
       this.gain.connect(this.out.destination);
       void this.out.resume();
 
+      // Graph mode: prepare the product once per call (React may connect twice in development).
+      if (this.opts.graph && !this.graphId) {
+        const prepared = await this.prepare(gen);
+        if (!prepared) return; // closed, superseded or failed (the failure is already shown)
+        this.graphId = prepared.graphId;
+      }
+
       let room = this.opts.room;
       let res = await this.startSession(room);
-      if (!res.ok && room) {
+      if (!res.ok && room && res.status !== 404) {
         // The agent couldn't join LiveKit (keys, network…): run the demo anyway, screen over the WebSocket.
         this.emit({
           type: "agent.error",
@@ -148,24 +220,26 @@ export class LiveDemoAgent implements DemoAgent {
         room = undefined;
         res = await this.startSession(undefined);
       }
-      const body = (await res.json().catch(() => ({}))) as {
-        sessionId?: string;
-        error?: string;
-      };
-      if (!res.ok || !body.sessionId) throw new Error(body.error ?? `Could not start MetaMate (HTTP ${res.status})`);
+      const body = (await res.json().catch(() => ({}))) as { sessionId?: string; token?: string; error?: string };
+      if (!res.ok || !body.sessionId || !body.token) {
+        if (res.status === 404) this.graphId = null; // the prepared product expired: prepare again next time
+        throw new Error(body.error ?? `Could not start MetaMate (HTTP ${res.status})`);
+      }
 
       if (this.closed || gen !== this.gen) {
-        void fetch(`/api/agent/sessions/${body.sessionId}`, {
-          method: "DELETE",
-        });
+        void this.deleteSession(body.sessionId, body.token);
         return;
       }
       this.sessionId = body.sessionId;
+      this.sessionToken = body.token;
 
-      const ws = new WebSocket(`${this.opts.wsBase}/sessions/${body.sessionId}/voice`);
+      const ws = new WebSocket(
+        `${this.opts.wsBase}/sessions/${body.sessionId}/voice?${new URLSearchParams({ token: body.token })}`,
+      );
       ws.binaryType = "arraybuffer";
       this.ws = ws;
-      // The agent opens the call itself (greeting + first tour stop) as soon as this socket connects.
+      // The agent opens the call itself as soon as this socket connects: a greeting and the first tour stop,
+      // or in graph mode a greeting from the prepared product's summary and a question about what to show.
       ws.onopen = () => {
         if (this.wantMic) void this.startMic();
       };
@@ -196,22 +270,106 @@ export class LiveDemoAgent implements DemoAgent {
         url: this.opts.url,
         ...(this.opts.name ? { productMap: { productName: this.opts.name } } : {}),
         ...(room ? { room } : {}),
+        ...(this.graphId ? { graphId: this.graphId } : {}),
       }),
     });
+  }
+
+  private deleteSession(id: string, token: string) {
+    return fetch(`/api/agent/sessions/${id}`, { method: "DELETE", headers: { "x-session-token": token } }).catch(
+      () => undefined,
+    );
+  }
+
+  /**
+   * Ask the discovery API to explore, analyse and map the product, showing each stage on the page.
+   * Returns null when the call was closed or replaced, or when preparation failed (already reported).
+   */
+  private async prepare(gen: number): Promise<PrepareResult | null> {
+    const stale = () => this.closed || gen !== this.gen;
+    this.prepAbort?.abort();
+    const abort = new AbortController();
+    this.prepAbort = abort;
+    const fail = (message: string, stage?: string) => {
+      if (!stale()) this.emit({ type: "prep.failed", message, stage });
+      return null;
+    };
+    try {
+      const res = await fetch("/api/demo/prepare", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          url: this.opts.url,
+          ...(this.opts.name ? { displayName: this.opts.name } : {}),
+          ...(this.opts.signIn ? { signIn: this.opts.signIn } : {}),
+        }),
+        signal: abort.signal,
+      });
+      if (!res.ok || !res.body) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        return fail(body.error ?? `Could not prepare the product (HTTP ${res.status})`);
+      }
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffered = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (stale()) {
+          void reader.cancel();
+          return null;
+        }
+        if (done) break;
+        buffered += value;
+        let nl: number;
+        while ((nl = buffered.indexOf("\n")) >= 0) {
+          const line = buffered.slice(0, nl).trim();
+          buffered = buffered.slice(nl + 1);
+          if (!line) continue;
+          const ev = JSON.parse(line) as PrepareWire;
+          if (ev.type === "stage") {
+            this.emit({ type: "prep.stage", stage: ev.stage, status: ev.status, ms: ev.ms });
+          } else if (ev.type === "error") {
+            return fail(ev.error?.message ?? "Could not prepare the product", ev.error?.details?.stage);
+          } else if (ev.type === "done") {
+            const d = ev.data;
+            this.emit({
+              type: "prep.ready",
+              product: {
+                graphId: d.graphId,
+                name: d.product.displayName,
+                category: d.product.category,
+                businessPurpose: d.product.businessPurpose,
+                demoReady: d.readiness.demoReady.map((c) => c.name),
+                needsAssistance: d.readiness.needsAssistance.map((c) => c.name),
+                pages: d.exploration.pages,
+                totalMs: d.timings.totalMs,
+              },
+            });
+            return d;
+          }
+        }
+      }
+      return fail("Product preparation ended without a result");
+    } catch (err) {
+      if (stale()) return null;
+      return fail((err as Error).message);
+    } finally {
+      if (this.prepAbort === abort) this.prepAbort = null;
+    }
   }
 
   /** Join the demo's LiveKit room and play MetaMate's screen share. */
   private async joinLiveKit(roomName: string, gen: number) {
     try {
       const { Room, RoomEvent, Track } = await import("livekit-client");
-      const res = await fetch(`/api/token?${new URLSearchParams({ room: roomName, name: "Prospect" })}`);
-      const body = (await res.json().catch(() => ({}))) as {
-        token?: string;
-        serverUrl?: string;
-        error?: string;
-      };
-      if (!res.ok || !body.token || !body.serverUrl)
-        throw new Error(body.error ?? `LiveKit token failed (HTTP ${res.status})`);
+      // Phase 7: with this session's token the prospect may also publish a microphone (used only while an
+      // expert is in the call); without it, the token is subscribe-only as before.
+      const session = this.sessionId && this.sessionToken ? { id: this.sessionId, token: this.sessionToken } : null;
+      const res = await fetch(
+        `/api/token?${new URLSearchParams({ room: roomName, name: "Prospect", ...(session ? { session: session.id } : {}) })}`,
+        session ? { headers: { "x-session-token": session.token } } : undefined,
+      );
+      const body = (await res.json().catch(() => ({}))) as { token?: string; serverUrl?: string; error?: string };
+      if (!res.ok || !body.token || !body.serverUrl) throw new Error(body.error ?? `LiveKit token failed (HTTP ${res.status})`);
       if (this.closed || gen !== this.gen) return;
 
       const room = new Room({ adaptiveStream: true, dynacast: true });
@@ -259,14 +417,10 @@ export class LiveDemoAgent implements DemoAgent {
         refresh();
       };
 
-      // Anyone who is not MetaMate or another prospect tab is the expert from the team.
-      const isExpert = (p: { name?: string; identity: string }) => !/^(MetaMate|Prospect)$/i.test(p.name ?? p.identity);
-      const expertJoined = (p: { name?: string; identity: string }) =>
-        this.emit({
-          type: "human.joined",
-          name: p.name ?? p.identity,
-          role: departmentLabel[this.department],
-        });
+      // An expert is a participant whose LiveKit identity /api/token minted for a valid escalation key
+      // ("expert:" prefix, reserved for that). A display name proves nothing. Whether an expert has joined
+      // is announced by the agent (human.joined / human.left events), which checks the escalation too.
+      const isExpert = (p: { identity: string }) => p.identity.startsWith("expert:");
 
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         if (isScreen(publication.source, track.kind)) return show(track, participant);
@@ -290,12 +444,6 @@ export class LiveDemoAgent implements DemoAgent {
         if (track.kind === Track.Kind.Video) this.emit({ type: "human.video", stream: null });
         else track.detach().forEach((el) => el.remove());
       });
-      room.on(RoomEvent.ParticipantConnected, (p) => {
-        if (isExpert(p)) expertJoined(p);
-      });
-      room.on(RoomEvent.ParticipantDisconnected, (p) => {
-        if (isExpert(p)) this.emit({ type: "human.left" });
-      });
       room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
         this.emit({
           type: "human.speaking",
@@ -313,7 +461,6 @@ export class LiveDemoAgent implements DemoAgent {
       }
       // MetaMate joined before us, so its screen share may already be there.
       for (const participant of room.remoteParticipants.values()) {
-        if (isExpert(participant)) expertJoined(participant);
         for (const pub of participant.trackPublications.values()) {
           if (pub.track && isScreen(pub.source, pub.track.kind)) show(pub.track, participant);
         }
@@ -327,6 +474,8 @@ export class LiveDemoAgent implements DemoAgent {
   private close() {
     if (this.closed) return;
     this.closed = true;
+    this.prepAbort?.abort();
+    this.prepAbort = null;
     void this.lk?.disconnect();
     this.lk = null;
     this.expertAudio.forEach((el) => el.remove());
@@ -338,11 +487,9 @@ export class LiveDemoAgent implements DemoAgent {
     this.ws?.close();
     this.ws = null;
     void this.out?.close().catch(() => {});
-    if (this.sessionId)
-      void fetch(`/api/agent/sessions/${this.sessionId}`, {
-        method: "DELETE",
-      }).catch(() => {});
+    if (this.sessionId && this.sessionToken) void this.deleteSession(this.sessionId, this.sessionToken);
     this.sessionId = null;
+    this.sessionToken = null;
   }
 
   private send(msg: object) {
@@ -368,7 +515,7 @@ export class LiveDemoAgent implements DemoAgent {
         this.stopPlayback();
         break;
       case "say":
-        this.emit({ type: "agent.message", text: ev.text });
+        this.emit({ type: "agent.message", text: ev.text, verified: ev.source === "workflow" });
         break;
       case "action":
         this.emit({
@@ -385,7 +532,27 @@ export class LiveDemoAgent implements DemoAgent {
           reason: ev.reason,
           question: this.lastQuestion || ev.reason,
           briefing: ev.briefing,
+          escalationId: ev.escalationId,
         });
+        break;
+      case "workflow.planned":
+        this.emit({
+          type: "workflow.planned",
+          workflow: {
+            workflowId: ev.workflowId,
+            requirement: ev.requirement,
+            objectives: ev.objectives,
+            steps: ev.steps,
+            browserSteps: ev.browserSteps,
+            escalations: ev.escalations,
+          },
+        });
+        break;
+      case "workflow.step":
+        this.emit({ ...ev });
+        break;
+      case "workflow.finished":
+        this.emit({ ...ev });
         break;
       case "done": {
         // The agent speaks its closing line without a separate "say" event, so show it from the response.
@@ -398,6 +565,22 @@ export class LiveDemoAgent implements DemoAgent {
       }
       case "error":
         this.emit({ type: "agent.error", message: ev.error });
+        break;
+      case "invite":
+        this.emit({ type: "handoff.invite", escalationId: ev.escalationId, invite: { status: ev.status, via: ev.via, recipients: ev.recipients, reason: ev.reason } });
+        break;
+      case "human.joined":
+        // Reported by the agent from LiveKit's own join event. The expert needs to hear the prospect now.
+        this.stopPlayback();
+        this.emit({ type: "human.joined", name: ev.name, role: ev.role });
+        void this.lk?.localParticipant.setMicrophoneEnabled(true).catch((err: Error) => {
+          this.emit({ type: "agent.error", message: `The expert can't hear you: ${err.message}` });
+        });
+        break;
+      case "human.left":
+      case "human.handback":
+        void this.lk?.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);
+        this.emit({ type: "human.left", name: ev.name, why: ev.type === "human.left" ? "left" : "handed_back" });
         break;
     }
   }

@@ -23,9 +23,11 @@ async function talk(ws: WebSocket, pcm: Buffer) {
 	}
 }
 
-const { sessionId } = await (await fetch(`${BASE}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://demo.playwright.dev/todomvc' }) })).json() as { sessionId: string };
+// The agent API needs the service secret; the session's own token opens its voice socket and ends it.
+const SERVICE: Record<string, string> = process.env.AGENT_SERVICE_SECRET ? { 'x-agent-secret': process.env.AGENT_SERVICE_SECRET } : {};
+const { sessionId, token } = await (await fetch(`${BASE}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', ...SERVICE }, body: JSON.stringify({ url: process.env.VOICE_SMOKE_URL ?? `${process.env.WEB_URL ?? 'http://localhost:3000'}/stockpilot/dashboard` }) })).json() as { sessionId: string; token: string };
 console.log('session', sessionId);
-const ws = new WebSocket(`${BASE.replace('http', 'ws')}/sessions/${sessionId}/voice`);
+const ws = new WebSocket(`${BASE.replace('http', 'ws')}/sessions/${sessionId}/voice?token=${encodeURIComponent(token)}`);
 await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
 
 const events: any[] = [];
@@ -53,19 +55,20 @@ const waitFor = (pred: (e: any) => boolean, ms: number) => new Promise<any>((res
 
 try {
 	// 1. A spoken request is transcribed, acted on, and answered out loud.
-	console.log('-> speaking: add a task');
-	await talk(ws, await speech("Can you add a task called buy milk?"));
+	// The default target is the local StockPilot demo (the agent browser may only reach authorised apps).
+	console.log('-> speaking: open the products page');
+	await talk(ws, await speech('Can you show me the products page?'));
 	const user = await waitFor((e) => e.type === 'user', 10_000);
-	assert.match(user.text, /buy milk/i, 'transcript');
+	assert.match(user.text, /products/i, 'transcript');
 	const done = await waitFor((e) => e.type === 'done', 90_000);
-	assert.ok(done.response.actions.some((a: any) => a.type === 'browser_type' && a.ok), 'expected the agent to type');
+	assert.ok(done.response.actions.some((a: any) => /^browser_(navigate|click)$/.test(a.type) && a.ok), 'expected the agent to open the page');
 	assert.ok(audioBytes > 24000 * 2, `expected agent speech audio, got ${audioBytes} bytes`);
 	console.log(`   first agent audio ${firstAudioAt - userAt}ms after end of turn; ${(audioBytes / 48000).toFixed(1)}s of speech`);
 
 	// 2. Barge-in: interrupt a longer turn mid-way by talking over it.
 	events.length = 0;
 	console.log('-> speaking: long request, then interrupting');
-	await talk(ws, await speech('Add three tasks called alpha, beta and gamma, then mark all of them as done.'));
+	await talk(ws, await speech('Walk me through the dashboard, then the purchase orders, then the sales reports, and explain each one.'));
 	await waitFor((e) => e.type === 'say', 30_000);
 	await talk(ws, await speech('Wait, stop. What is this app for?'));
 	await waitFor((e) => e.type === 'stop_audio', 10_000);
@@ -76,5 +79,5 @@ try {
 	console.log('VOICE SMOKE PASS');
 } finally {
 	ws.close();
-	await fetch(`${BASE}/sessions/${sessionId}`, { method: 'DELETE' });
+	await fetch(`${BASE}/sessions/${sessionId}`, { method: 'DELETE', headers: { ...SERVICE, 'x-session-token': token } });
 }

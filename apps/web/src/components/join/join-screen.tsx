@@ -39,9 +39,12 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
   }, [sessionId]);
 
   useEffect(() => {
-    setNow(Date.now());
+    const first = setTimeout(() => setNow(Date.now()), 0);
     const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
   }, []);
 
   // Joins the same LiveKit room as the prospect and MetaMate (see ExpertCall).

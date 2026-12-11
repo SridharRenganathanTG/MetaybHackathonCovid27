@@ -15,6 +15,11 @@ export const same = (given: string | null | undefined, expected: string) =>
 /** What the unlock cookie holds: a hash of the passcode, never the passcode itself. */
 export const passToken = (passcode: string) => hash(`metamate:${passcode}`).toString("hex");
 
-/** Headers for this server's calls to the agent. */
-export const agentHeaders = (): Record<string, string> =>
-  process.env.DEMO_PASSCODE ? { [PASSCODE_HEADER]: process.env.DEMO_PASSCODE } : {};
+/**
+ * Headers for this server's calls to the agent: the service secret (AGENT_SERVICE_SECRET, which never
+ * reaches the browser) and, on a public deployment, the shared passcode.
+ */
+export const agentHeaders = (): Record<string, string> => ({
+  ...(process.env.AGENT_SERVICE_SECRET ? { "x-agent-secret": process.env.AGENT_SERVICE_SECRET } : {}),
+  ...(process.env.DEMO_PASSCODE ? { [PASSCODE_HEADER]: process.env.DEMO_PASSCODE } : {}),
+});

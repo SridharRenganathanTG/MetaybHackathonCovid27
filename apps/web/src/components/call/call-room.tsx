@@ -8,16 +8,70 @@ import { Card } from "@/components/ui/card";
 import { useSpeech } from "@/hooks/use-speech";
 import { cn } from "@/lib/cn";
 import { createDemoAgent, getDemoTarget, nameFromUrl, normalizeUrl, type DemoTarget } from "@/lib/demo/agent";
-import type { AgentStatus, DemoAgent, DemoEvent, Handoff, Speaker, TranscriptLine } from "@/lib/demo/types";
+import type { SignIn } from "@/lib/demo/live-agent";
+import type {
+  AgentStatus,
+  DemoAgent,
+  DemoEvent,
+  DemoItem,
+  Handoff,
+  PreparedProduct,
+  Speaker,
+  TranscriptLine,
+  WorkflowView,
+} from "@/lib/demo/types";
 import { AskInput, Participants, TranscriptFeed } from "./call-layout";
+import { DemoProgress, initialPrep, PrepPanel, ProductCard, type PrepState } from "./demo-progress";
 import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
 import { loadProspect, rememberProspect, type Prospect } from "@/lib/demo/prospect";
 import { badTags, goodTags, saveFeedback, saveReport, type CallReport } from "@/lib/demo/report";
+import { takeSignIn } from "@/lib/demo/sign-in-handoff";
 import { recordDemo, recordFeedback, recordLine, type LineKind } from "@/lib/demo/record";
 import { TeammateCard } from "./teammate-card";
 
 type Caption = { speaker: Speaker; name: string; text: string; at: number };
+
+/** Graph mode: the demo MetaMate planned and how far it got. */
+type DemoRun = {
+  workflow: WorkflowView;
+  items: DemoItem[];
+  step: number;
+  outcome: string | null;
+  /** The last line MetaMate said after its on-screen check passed. */
+  narration: string | null;
+};
+
+const TERMINAL: DemoItem["status"][] = ["verified", "failed", "skipped", "escalated"];
+
+/** Applies one executed step to the demo's capability list. */
+function applyStep(run: DemoRun, e: Extract<DemoEvent, { type: "workflow.step" }>): DemoRun {
+  if (e.workflowId !== run.workflow.workflowId) return run;
+  const step = Math.max(run.step, e.sequence);
+  const name = e.capabilityName;
+  if (!name) return { ...run, step };
+  const next: DemoItem["status"] =
+    e.status === "started"
+      ? "active"
+      : e.status === "failed"
+        ? "failed"
+        : e.status === "skipped"
+          ? "skipped"
+          : e.stepType === "REQUEST_HUMAN_ASSISTANCE"
+            ? "escalated"
+            : e.stepType === "EXPLAIN_CAPABILITY"
+              ? "verified"
+              : "active";
+  const items = run.items.some((i) => i.name === name) ? run.items : [...run.items, { name, status: "pending" as const }];
+  return {
+    ...run,
+    step,
+    // A finished capability keeps its result; a later step of it can only make it fail.
+    items: items.map((i) =>
+      i.name !== name || (TERMINAL.includes(i.status) && next !== "failed") ? i : { ...i, status: next },
+    ),
+  };
+}
 
 const CONTROLS_HIDE_MS = 3000;
 const SPOTLIGHT_MS = 3500;
@@ -78,6 +132,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   }, [sessionId]);
   // Latest call facts for the expert's brief (read inside the event handler)
   const briefFacts = useRef({ shown: [] as string[], startedAt: 0, product: "StockPilot" });
+  // Graph mode only
+  const [prep, setPrep] = useState<PrepState | null>(null);
+  const [product, setProduct] = useState<PreparedProduct | null>(null);
+  const [demo, setDemo] = useState<DemoRun | null>(null);
 
   const agentRef = useRef<DemoAgent | null>(null);
   const lineId = useRef(0);
@@ -191,6 +249,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         case "agent.message":
           setActionLabel(null);
           addLine("agent", "MetaMate", e.text);
+          if (e.verified) setDemo((d) => (d ? { ...d, narration: e.text } : d));
           if (isLive) {
             // The live agent speaks with its own voice; we only show the words.
             showCaption("agent", "MetaMate", e.text);
@@ -237,12 +296,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           showCaption("prospect", "You", e.text);
           break;
         case "handoff.requested":
-          setHandoff({
-            status: "requested",
-            department: e.department,
-            reason: e.reason,
-            question: e.question,
-          });
+          // Only a "human.joined" event (confirmed from LiveKit by the agent) may say someone joined.
+          setHandoff((h) =>
+            h?.status === "joined" ? h : { status: "requested", department: e.department, reason: e.reason, question: e.question },
+          );
           handoffLog.current = { department: e.department, question: e.question, requestedAt: Date.now() };
           // The brief the expert reads on their invite page before joining.
           void fetch(`/api/briefs/${encodeURIComponent(sessionId)}`, {
@@ -264,6 +321,65 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             kind: "handoff",
             meta: { department: e.department, reason: e.reason, question: e.question },
           });
+          break;
+        case "prep.stage":
+          setPrep((p) => {
+            const base = p ?? initialPrep();
+            return {
+              ...base,
+              stages: { ...base.stages, [e.stage]: { status: e.status === "started" ? "running" : "done", ms: e.ms } },
+            };
+          });
+          break;
+        case "prep.ready":
+          setPrep(null);
+          setProduct(e.product);
+          addLine(
+            "system",
+            "",
+            `Prepared ${e.product.name}: ${e.product.demoReady.length} capabilities ready to show, ${e.product.needsAssistance.length} need a colleague`,
+          );
+          break;
+        case "prep.failed":
+          setPrep((p) => ({ ...(p ?? initialPrep()), failed: { message: e.message, stage: e.stage } }));
+          setStatus((s) => (s === "ended" ? s : "idle"));
+          break;
+        case "workflow.planned":
+          setDemo({ workflow: e.workflow, items: [], step: 0, outcome: null, narration: null });
+          addLine("system", "", `Planned a demo: ${e.workflow.requirement}`);
+          break;
+        case "workflow.step":
+          setDemo((d) => (d ? applyStep(d, e) : d));
+          if (e.status === "passed" && e.capabilityName && e.stepType === "EXPLAIN_CAPABILITY") {
+            const name = e.capabilityName;
+            setShown((v) => (v.includes(name) ? v : [...v, name]));
+          }
+          break;
+        case "workflow.finished":
+          setDemo((d) => {
+            if (!d || d.workflow.workflowId !== e.workflowId) return d;
+            const result = (name: string): DemoItem["status"] | null =>
+              e.failed.includes(name) ? "failed" : e.skipped.includes(name) ? "skipped" : e.verified.includes(name) ? "verified" : null;
+            return {
+              ...d,
+              outcome: e.outcome,
+              items: d.items.map((i) => {
+                const r = result(i.name);
+                return r ? { ...i, status: r } : i.status === "active" ? { ...i, status: "pending" } : i;
+              }),
+            };
+          });
+          addLine(
+            "system",
+            "",
+            `Demo ${e.outcome}: ${e.verified.length} shown, ${e.failed.length} failed, ${e.skipped.length} skipped, ${e.escalations} for a colleague`,
+          );
+          break;
+        case "handoff.invite":
+          // Progress of the team invite only: it never says anyone joined.
+          setHandoff((h) => (h && h.status === "requested" ? { ...h, invite: e.invite } : h));
+          if (e.invite.status === "sent") addLine("system", "", `Invite ${e.invite.via === "calendar" ? "sent by calendar" : "emailed"} to ${e.invite.recipients ?? 0} colleague${e.invite.recipients === 1 ? "" : "s"}`);
+          if (e.invite.status === "failed" || e.invite.status === "skipped") addLine("system", "", `Invite not sent: ${e.invite.reason ?? "unknown reason"}`);
           break;
         case "human.joined":
           handoffLog.current = {
@@ -309,10 +425,9 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           setExpertSpeaking(e.speaking);
           break;
         case "human.left":
-          setHandoff((h) => {
-            if (h?.name) addLine("system", "", `${h.name} left the call`);
-            return null;
-          });
+          // Phase 7: the expert handed back or left; MetaMate has the floor again.
+          setHandoff(null);
+          addLine("system", "", e.why === "left" ? `${e.name} left the call` : `${e.name} handed the call back to MetaMate`);
           setExpertVideo(null);
           setExpertSpeaking(false);
           setJoinedAt(null);
@@ -340,8 +455,8 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   }, [started, sessionId, addLine, enqueueSpeech, showCaption, flashSpotlight, showError]);
 
   useEffect(() => {
-    briefFacts.current = { shown, startedAt, product: target?.name ?? "StockPilot" };
-  }, [shown, startedAt, target]);
+    briefFacts.current = { shown, startedAt, product: product?.name ?? target?.name ?? "StockPilot" };
+  }, [shown, startedAt, target, product]);
 
   // When the call ends, save what happened so "View report" can show it.
   useEffect(() => {
@@ -418,12 +533,13 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
     };
   }, [started, wakeControls]);
 
-  function start(withMic: boolean, chosenUrl?: string) {
+  function start(withMic: boolean, chosenUrl?: string, signIn?: SignIn) {
     // Must run inside the click: browsers only allow full screen and sound after a user gesture.
     void document.documentElement.requestFullscreen?.().catch(() => {});
     const chosen = chosenUrl ? { url: chosenUrl, name: nameFromUrl(chosenUrl) } : undefined;
     if (chosen) setTarget((t) => (t ? { ...t, ...chosen } : t));
-    const agent = createDemoAgent(sessionId, chosen);
+    // The demo account goes straight to the agent in memory: never into state, the URL or storage.
+    const agent = createDemoAgent(sessionId, chosen, signIn);
     const demo = { ...getDemoTarget(), ...chosen };
     const p = prospectRef.current;
     recordDemo(sessionId, {
@@ -527,11 +643,20 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const interim = live ? hearing : speech.interim;
   const micSupported = live || speech.sttSupported;
 
-  const productName = target?.name ?? "StockPilot";
-  // The agenda lists StockPilot's sections, so it only makes sense when StockPilot is the product.
-  const showAgenda = productName === "StockPilot";
+  /** Prep failed: go back to the start screen (closing this agent connection) so the prospect can retry. */
+  function retry() {
+    setPrep(null);
+    setProduct(null);
+    setDemo(null);
+    setErrorText(null);
+    setReady(false);
+    setStatus("connecting");
+    setStarted(false);
+  }
 
-  if (!started) return <StartGate onStart={start} micSupported={true} target={target} prospect={prospect} />;
+  const productName = product?.name ?? target?.name ?? "StockPilot";
+
+  if (!started) return <StartGate sessionId={sessionId} onStart={start} micSupported={true} target={target} prospect={prospect} />;
 
   const statusText =
     status === "connecting"
@@ -594,7 +719,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           title="Bring a real person from the team into this call, now"
         >
           <PeopleIcon className="size-[18px]" />
-          {split ? `${handoff?.name} is here` : handoff ? "Joining…" : "Invite teammate"}
+          {split ? `${handoff?.name} is here` : handoff ? "Expert requested" : "Invite teammate"}
         </Button>
         <Button variant="danger" className="h-10" onClick={endCall} disabled={ended}>
           <PhoneDownIcon className="size-[18px]" />
@@ -632,6 +757,26 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
               frame={live ? frame : undefined}
               video={live ? video : undefined}
             />
+            {/* Graph mode: preparing the product, then what it is and how the planned demo goes */}
+            {prep && (
+              <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
+                <PrepPanel prep={prep} productName={productName} onRetry={retry} />
+              </div>
+            )}
+            {(product || demo) && (
+              <div className={cn("absolute left-3 z-10 hidden max-w-sm flex-col gap-2 md:flex", demo ? "bottom-3" : "top-3")}>
+                {product && !demo && <ProductCard product={product} />}
+                {demo && (
+                  <DemoProgress
+                    workflow={demo.workflow}
+                    items={demo.items}
+                    step={demo.step}
+                    outcome={demo.outcome}
+                    narration={demo.narration}
+                  />
+                )}
+              </div>
+            )}
             {(errorText ?? (live ? null : speech.micError)) && (
               <p className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-full border border-warning/30 bg-canvas/95 px-3 py-1 text-xs text-warning shadow-panel">
                 {errorText ?? speech.micError}
@@ -702,12 +847,14 @@ function MonitorIcon() {
  * gives a guided walkthrough. One click starts it in full screen (browsers need a click for full screen and sound).
  */
 function StartGate({
+  sessionId,
   onStart,
   micSupported,
   target,
   prospect,
 }: {
-  onStart: (withMic: boolean, url?: string) => void;
+  sessionId: string;
+  onStart: (withMic: boolean, url?: string, signIn?: SignIn) => void;
   micSupported: boolean;
   target: DemoTarget | null;
   prospect: Prospect | null;
@@ -718,6 +865,20 @@ function StartGate({
   useEffect(() => setReady(new URLSearchParams(window.location.search).get("ready") === "1"), []);
   const [urlInput, setUrlInput] = useState<string | null>(null); // null = untouched, use the default
   const [error, setError] = useState<string | null>(null);
+  // A demo account for products behind a login. Kept in this component's memory only.
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  // Entered in the "Start a demo" popup: shown as one line instead of asking again.
+  const [fromPopup, setFromPopup] = useState(false);
+  useEffect(() => {
+    const account = takeSignIn(sessionId);
+    if (!account) return;
+    setNeedsLogin(true);
+    setUsername(account.username);
+    setPassword(account.password);
+    setFromPopup(true);
+  }, [sessionId]);
 
   const live = target?.mode === "live";
   const defaultUrl = target?.url ?? "";
@@ -731,7 +892,12 @@ function StartGate({
       setError("Enter a full website address, like https://your-product.com");
       return;
     }
-    onStart(withMic && micSupported, parsed);
+    const signIn = needsLogin ? { username: username.trim(), password } : undefined;
+    if (signIn && (!signIn.username || !signIn.password)) {
+      setError("Enter the demo account's username and password, or turn off the login option.");
+      return;
+    }
+    onStart(withMic && micSupported, parsed, signIn);
   }
 
   return (
@@ -817,6 +983,86 @@ function StartGate({
               {error ??
                 "Works best with public sites or a demo account. MetaMate stays on this site and never clicks pay or delete."}
             </p>
+          </div>
+        )}
+
+        {/* The login option is shown on every start screen, including one opened with the product already chosen. */}
+        {live && (
+          <div className="w-full text-left">
+            {ready && error && <p className="mb-2 text-xs text-danger">{error}</p>}
+            {fromPopup ? (
+              <p className="mt-3 text-center text-sm text-muted">
+                MetaMate will sign in as <span className="font-medium text-fg">{username}</span>
+                {" · "}
+                <button
+                  type="button"
+                  onClick={() => setFromPopup(false)}
+                  className="cursor-pointer font-medium text-brand-light hover:underline"
+                >
+                  Change
+                </button>
+              </p>
+            ) : (
+            <>
+            <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-muted">
+              <input
+                type="checkbox"
+                checked={needsLogin}
+                onChange={(e) => {
+                  setNeedsLogin(e.target.checked);
+                  setError(null);
+                }}
+                className="size-4 accent-[var(--color-brand)]"
+              />
+              This product needs a login
+            </label>
+
+            {needsLogin && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="demo-username" className="mb-1.5 block text-sm font-medium text-fg">
+                    Demo username / email
+                  </label>
+                  <input
+                    id="demo-username"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                    maxLength={200}
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      setError(null);
+                    }}
+                    className="h-11 w-full rounded-2xl border border-line-strong bg-canvas/90 px-4 text-base text-fg shadow-panel backdrop-blur transition placeholder:text-subtle focus:border-brand focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="demo-password" className="mb-1.5 block text-sm font-medium text-fg">
+                    Demo password
+                  </label>
+                  <input
+                    id="demo-password"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    maxLength={200}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setError(null);
+                    }}
+                    className="h-11 w-full rounded-2xl border border-line-strong bg-canvas/90 px-4 text-base text-fg shadow-panel backdrop-blur transition placeholder:text-subtle focus:border-brand focus:outline-none"
+                  />
+                </div>
+                <p className="text-xs text-subtle sm:col-span-2">
+                  Use a demo account with sample data only. It&apos;s used only for this session and never stored.
+                </p>
+              </div>
+            )}
+            </>
+            )}
           </div>
         )}
 

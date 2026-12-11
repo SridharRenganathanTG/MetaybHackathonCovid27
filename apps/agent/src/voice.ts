@@ -119,16 +119,33 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 		send({ type: 'stop_audio' });
 	};
 
-	// Actions wait for the narration before them, so the cursor and the voice stay in step.
-	const speechIdle = async (signal: AbortSignal) => {
+	// Graph-mode demonstrations (executor.ts) wait until their narration has been heard before moving the screen on.
+	const speechIdle = async (signal: AbortSignal, maxMs: number) => {
+		const until = Date.now() + maxMs;
+		while (!signal.aborted && Date.now() < until && client.readyState === WebSocket.OPEN && (speaking || queue.length || Date.now() < audioEndsAt)) {
+			await new Promise((r) => setTimeout(r, 100));
+		}
+	};
+	session.speechIdle = speechIdle;
+
+	// Model-driven actions wait for the narration before them, so the cursor and the voice stay in step.
+	const pace = async (signal: AbortSignal) => {
 		while (!signal.aborted && (queue.length || speaking || Date.now() < audioEndsAt - PACE_LEAD_MS)) {
 			await new Promise((r) => setTimeout(r, 50));
 		}
 	};
-	session.pace = speechIdle;
+	session.pace = pace;
+
+	// Phase 7 (expert handoff): events outside a turn. An expert joining stops MetaMate's speech at once.
+	const notify: NonNullable<DemoSession['notify']> = (e) => {
+		if (e.type === 'stop_audio') return stopSpeaking();
+		send(e);
+		if (e.type === 'say') speak(e.text);
+	};
+	session.notify = notify;
 
 	// ── One agent turn, from a finished spoken or typed message; no text = the agent opens the call ──
-	const runTurn = async (text?: string) => {
+	const runTurn = async (text?: string, opts: { addressed?: boolean } = {}) => {
 		turnStartedAt = Date.now();
 		firstAudioPending = true;
 		const emit = (e: AgentEvent) => {
@@ -136,7 +153,7 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 			if (e.type === 'say') speak(e.text);
 		};
 		try {
-			const response = text === undefined ? await session.open(emit) : await session.ask(text, emit);
+			const response = text === undefined ? await session.open(emit) : await session.ask(text, emit, opts);
 			if (!response) return; // already opened (a reconnecting client)
 			// An interrupted turn stays quiet: the next turn owns the floor. Its 'done' still closes its chat bubble.
 			if (response.stopped !== 'interrupted' && response.message && response.message !== response.narration.at(-1)) speak(response.message);
@@ -276,7 +293,7 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 			if (addressedRequest(text) === undefined) return; // not for MetaMate, or just its name so far
 			lastSaid.delete(h.identity); // one request per mention
 			log(id, 'voice.addressed', { name: h.name, text });
-			void runTurn(`(${h.name}, in the call) ${text}`);
+			void runTurn(`(${h.name}, in the call) ${text}`, { addressed: true });
 		};
 	}
 
@@ -285,9 +302,11 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 
 	client.on('close', () => {
 		log(id, 'voice.disconnected');
+		if (session.speechIdle === speechIdle) session.speechIdle = undefined;
+		if (session.notify === notify) session.notify = undefined;
 		clearTimeout(micGap);
 		if (session.call) session.call.onHeard = undefined;
-		if (session.pace === speechIdle) session.pace = undefined;
+		if (session.pace === pace) session.pace = undefined;
 		stopSpeaking();
 		if (flux?.readyState === WebSocket.OPEN) flux.send(JSON.stringify({ type: 'CloseStream' }));
 		flux?.close();

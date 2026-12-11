@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addressedRequest, allowedOrigins, passcodeOk, heardEmail, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine, speakable } from './guards.ts';
+import { addressedRequest, allowedOrigins, passcodeOk, heardEmail, isOffsite, pageUrlIn, isYes, REF, refOf, riskyTarget, snapshotLine, speakable, withoutJoinClaims } from './guards.ts';
+
+test('never says a colleague joined or is joining', () => {
+	const fixed = "I've asked a colleague to follow up on this.";
+	assert.equal(withoutJoinClaims('A pricing colleague is joining to give you the 50-user cost details.'), fixed);
+	assert.equal(withoutJoinClaims("Here are the orders. Sam has joined the call! They'll be joining us now."), `Here are the orders. ${fixed}`);
+	assert.equal(withoutJoinClaims('Someone from sales will join shortly.'), fixed);
+	assert.equal(withoutJoinClaims("A colleague's on their way."), fixed);
+	// Ordinary sentences stay as they are.
+	for (const ok of ['This report joins sales and stock data.', "I've asked a colleague to follow up on this.", 'You can join orders to suppliers.']) {
+		assert.equal(withoutJoinClaims(ok), ok);
+	}
+});
 
 test('speakable: no markdown, links or full URLs in spoken text', () => {
 	assert.equal(speakable('The **Orders** page shows `PO-1041`.'), 'The Orders page shows PO-1041.');
@@ -62,6 +74,10 @@ test('risky: payment and logout are blocked, data changes need a yes, normal con
 test('refOf: bare refs pass through, echoed snapshot syntax is reduced', () => {
 	for (const t of ['e8', ' e8 ', '[ref=e8]', 'ref=e8', 'What needs to be done? [ref=e8]']) assert.equal(refOf(t), 'e8');
 	assert.equal(refOf('textbox'), 'textbox');
+	// Frame-prefixed refs from newer Playwright MCP snapshots are kept whole.
+	for (const t of ['f1e8', '[ref=f1e8]', 'Save [ref=f1e8]']) assert.equal(refOf(t), 'f1e8');
+	assert.ok(REF.test('e8') && REF.test('f1e8'));
+	assert.ok(!REF.test('8') && !REF.test('e 8') && !REF.test('button "Save"'));
 	for (const t of ['f4e28', '[ref=f4e28]', 'Password [ref=f4e28]']) assert.equal(refOf(t), 'f4e28');
 	assert.equal(snapshotLine('- textbox "Password" [ref=f4e28]', 'f4e28'), '- textbox "Password" [ref=f4e28]');
 	assert.equal(speakable('The password field (ref f4e28) and Log In button [ref=e36] are ready.'), 'The password field and Log In button are ready.');

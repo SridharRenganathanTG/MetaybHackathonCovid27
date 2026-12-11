@@ -1,8 +1,9 @@
 // Puts the agent into a LiveKit call: its browser goes out as a screen share, and the call chat
 // (topic 'lk.chat', what @livekit/components-react uses) becomes the way to tell it what to do.
 import {
-	AudioFrame, AudioSource, LocalAudioTrack, LocalVideoTrack, Room, TrackPublishOptions, TrackSource,
+	AudioFrame, AudioSource, LocalAudioTrack, LocalVideoTrack, Room, RoomEvent, TrackPublishOptions, TrackSource,
 	VideoBufferType, VideoFrame, VideoSource,
+	type RemoteParticipant,
 } from '@livekit/rtc-node';
 import { Worker } from 'node:worker_threads';
 import { z } from 'zod';
@@ -27,6 +28,11 @@ const WEB_URL = process.env.WEB_URL ?? 'http://localhost:3000';
 const TokenResponse = z.object({ token: z.string().min(1), serverUrl: z.url() });
 
 export type OnChat = (text: string, from: string) => void;
+/**
+ * Phase 7 extension (expert handoff): someone joined or left the room, as reported by LiveKit itself.
+ * Identities are minted by /api/token, so the caller can tell an expert from a prospect by identity.
+ */
+export type OnParticipant = (event: 'joined' | 'left', who: { identity: string; name: string }) => void;
 
 /**
  * Streams the agent's browser into a LiveKit video source. JPEG decoding (~50ms a frame in pure JS) runs
@@ -35,11 +41,19 @@ export type OnChat = (text: string, from: string) => void;
  */
 export function publishScreen(id: string, cdpPort: () => number | undefined, source: VideoSource) {
 	let last: VideoFrame | undefined;
+	// A screencast frame can still arrive after close(); captureFrame on a closed source throws, and an
+	// uncaught throw here would crash the whole agent process (every session), so drop late frames.
+	let closed = false;
 	let pushedAt = 0;
 	const push = (frame: VideoFrame) => {
+		if (closed) return;
 		last = frame;
-		pushedAt = Date.now();
-		source.captureFrame(frame, BigInt(pushedAt * 1000));
+		try {
+			pushedAt = Date.now();
+			source.captureFrame(frame, BigInt(pushedAt * 1000));
+		} catch {
+			closed = true;
+		}
 	};
 	// Only while the page is still: frames that are already flowing need no resend.
 	const keepalive = setInterval(() => last && Date.now() - pushedAt >= KEEPALIVE_MS && push(last), KEEPALIVE_MS / 2);
@@ -82,6 +96,7 @@ export function publishScreen(id: string, cdpPort: () => number | undefined, sou
 
 	const stopScreen = watchScreen(cdpPort, decode, MIN_FRAME_MS);
 	return () => {
+		closed = true;
 		clearInterval(keepalive);
 		clearInterval(statsTimer);
 		stopScreen();
@@ -89,11 +104,13 @@ export function publishScreen(id: string, cdpPort: () => number | undefined, sou
 	};
 }
 
-export async function joinCall(id: string, roomName: string, cdpPort: () => number | undefined, onChat: OnChat) {
-	// Same token endpoint the web app uses, so the agent needs no LiveKit secrets of its own.
-	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`, {
-		headers: process.env.DEMO_PASSCODE ? { [PASSCODE_HEADER]: process.env.DEMO_PASSCODE } : {},
-	});
+export async function joinCall(id: string, roomName: string, cdpPort: () => number | undefined, onChat: OnChat, onParticipant?: OnParticipant) {
+	// Same token endpoint the web app uses, so the agent needs no LiveKit secrets of its own. It proves it is
+	// the agent with the service secret, and passes the shared passcode gate of a public deployment.
+	const headers: Record<string, string> = {};
+	if (process.env.AGENT_SERVICE_SECRET) headers['x-agent-secret'] = process.env.AGENT_SERVICE_SECRET;
+	if (process.env.DEMO_PASSCODE) headers[PASSCODE_HEADER] = process.env.DEMO_PASSCODE;
+	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`, { headers });
 	const body = TokenResponse.safeParse(await res.json().catch(() => null));
 	if (!res.ok || !body.success) throw new Error(`Could not get a LiveKit token from ${WEB_URL} (HTTP ${res.status})`);
 
@@ -120,6 +137,15 @@ export async function joinCall(id: string, roomName: string, cdpPort: () => numb
 		const text = (await reader.readAll()).trim();
 		if (text) onChat(text, identity);
 	});
+
+	// Phase 7 extension (expert handoff): forward the room's own join and leave events. Anyone already in
+	// the room when the agent connected is reported as joined too.
+	if (onParticipant) {
+		const who = (p: RemoteParticipant) => ({ identity: p.identity, name: p.name || p.identity });
+		room.on(RoomEvent.ParticipantConnected, (p) => onParticipant('joined', who(p)));
+		room.on(RoomEvent.ParticipantDisconnected, (p) => onParticipant('left', who(p)));
+		for (const p of room.remoteParticipants.values()) onParticipant('joined', who(p));
+	}
 
 	const call = {
 		/** Set by the voice layer: what people in the call are saying (see room-stt.ts). */

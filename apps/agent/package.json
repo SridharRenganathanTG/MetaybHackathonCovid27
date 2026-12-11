@@ -10,11 +10,13 @@
     "trace": "node scripts/trace.ts",
     "redteam": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/redteam.ts",
     "voice-smoke": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/voice-smoke.ts",
+    "escalations": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/escalations.ts",
     "test": "node --test src/*.test.ts",
     "typecheck": "tsc --noEmit",
     "call-sim": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/call-sim.ts",
     "mail-test": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/mail-test.ts",
-    "calendar-auth": "node --env-file-if-exists=../.env --env-file-if-exists=.env ../../node_modules/@cocal/google-calendar-mcp/build/index.js auth"
+    "calendar-auth": "node --env-file-if-exists=../.env --env-file-if-exists=.env ../../node_modules/@cocal/google-calendar-mcp/build/index.js auth",
+    "invites": "node scripts/invites.ts"
   },
   "dependencies": {
     "@cocal/google-calendar-mcp": "^2.8.1",

@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type OpenAI from 'openai';
 import { createRequire } from 'node:module';
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -32,10 +32,21 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 	}).on('error', reject);
 });
 
-export async function openBrowser() {
+/** Session-scoped egress credential from the discovery API (Phase 8): lets the proxy allow the graph's own host. */
+export interface EgressCredential {
+	username: string;
+	password: string;
+}
+
+export async function openBrowser(egress?: EgressCredential) {
 	// A DevTools port on the browser MCP launches, so the console can stream its screen (local only).
 	const cdpPort = await freePort();
 	const config = join(tmpdir(), `metamate-mcp-${cdpPort}.json`);
+	const proxyUrl = process.env.AGENT_EGRESS_PROXY_URL;
+	// With a session credential, the proxy (still the same egress proxy) goes in the launch options, never on
+	// the command line, so the secret does not appear in the process list. The file is owner-only and removed
+	// once the browser has started. Chromium answers the proxy's 407 challenge with it.
+	const proxy = proxyUrl && egress ? { server: proxyUrl, username: egress.username, password: egress.password } : undefined;
 	const args = [
 		`--remote-debugging-port=${cdpPort}`,
 		// Containers have a tiny /dev/shm; Chrome then crashes on big pages unless it uses /tmp.
@@ -46,16 +57,25 @@ export async function openBrowser() {
 	// BROWSER_CHANNEL=chromium-headless-shell (the Docker image sets it): Chrome's automation build, under half the
 	// memory of full headless Chrome (162 vs 349 MB measured on our demo app). Unset: this machine's Chrome.
 	const channel = process.env.BROWSER_CHANNEL;
-	await writeFile(config, JSON.stringify({ browser: channel ? { browserName: 'chromium', launchOptions: { channel, args } } : { launchOptions: { args } } }));
+	const launchOptions = { ...(channel ? { channel } : {}), args, ...(proxy ? { proxy } : {}) };
+	await writeFile(config, JSON.stringify({ browser: channel ? { browserName: 'chromium', launchOptions } : { launchOptions } }), { mode: 0o600 });
 
 	const client = new Client({ name: 'metamate', version: '0.1.0' });
 	await client.connect(new StdioClientTransport({
 		command: process.execPath,
 		// --isolated: in-memory profile, so several sessions don't fight over one profile dir.
 		// --codegen none: drop the generated-code echo from results; fewer tokens for the model.
-		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', `${VIEWPORT.width},${VIEWPORT.height}`, '--init-script', CURSOR_SCRIPT, '--config', config, ...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
+		// AGENT_EGRESS_PROXY_URL: every request (loopback included: Playwright forces <-loopback> through a proxy)
+		// goes through the discovery API's egress proxy, which applies its DNS-pinned IP policy, domain and port
+		// allowlists to each request and redirect hop. --block-service-workers keeps workers from bypassing it.
+		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', `${VIEWPORT.width},${VIEWPORT.height}`, '--init-script', CURSOR_SCRIPT, '--config', config,
+			...(proxyUrl ? [...(proxy ? [] : ['--proxy-server', proxyUrl]), '--block-service-workers'] : []),
+			...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
 		stderr: 'inherit',
 	}));
+
+	// The MCP server has read its config by now; a credential must not linger on disk.
+	if (proxy) await rm(config, { force: true });
 
 	const tools: OpenAI.ChatCompletionTool[] = (await client.listTools()).tools
 		.filter((t) => ALLOWED.has(t.name))

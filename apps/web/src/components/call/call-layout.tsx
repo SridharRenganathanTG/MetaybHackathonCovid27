@@ -83,8 +83,8 @@ export function Participants({
         />
         {handoff && (
           <Person
-            name={handoff.status === "joined" ? (handoff.name ?? "Teammate") : "Joining…"}
-            role={`${handoff.role ?? departmentLabel[handoff.department]}${handoff.status === "joined" ? (expertPresenting ? " · Presenting" : expertSpeaking ? " · Speaking" : " · In call") : ""}`}
+            name={handoff.status === "joined" ? (handoff.name ?? "Teammate") : handoff.invite?.status === "sent" ? "Invited" : handoff.invite && handoff.invite.status !== "sending" ? "Invite not sent" : "Inviting…"}
+            role={`${handoff.role ?? departmentLabel[handoff.department]}${handoff.status === "joined" ? (expertPresenting ? " · Presenting" : expertSpeaking ? " · Speaking" : " · In call") : handoff.invite?.status === "sent" ? " · Waiting to join" : ""}`}
             active={expertSpeaking}
             tone="human"
             video={handoff.status === "joined" ? expertVideo : null}
