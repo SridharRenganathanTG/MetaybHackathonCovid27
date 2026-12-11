@@ -84,7 +84,7 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
   if (options.aiProvider !== undefined) {
     provider = options.aiProvider;
     if (!provider) unavailableReason = "No AI provider configured.";
-  } else if (intelligence.provider.kind === "groq") {
+  } else if (intelligence.provider.kind !== "none") {
     provider = new GroqProvider(intelligence.provider);
   } else {
     unavailableReason = intelligence.provider.reason;
