@@ -3,7 +3,7 @@
 import OpenAI from 'openai';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { openBrowser, type Browser } from './browser.ts';
+import { openBrowser, type Browser, type EgressCredential } from './browser.ts';
 import type { joinCall } from './livekit.ts';
 import { errInfo, log, logFile } from './log.ts';
 import { allowedOrigins, ANY_SITE, checkInput, isOffsite, isYes, newCanary, pageUrlIn, REF, refOf, riskyTarget, snapshotLine, withoutJoinClaims } from './guards.ts';
@@ -23,6 +23,8 @@ export interface GraphContext {
 	summary?: { category: string | null; businessPurpose: string | null; audience: string[] };
 	origin: string;
 	entryUrl: string;
+	/** Phase 8: session-scoped egress credential when the graph's host is not in the configured allowlist. */
+	egress?: EgressCredential & { expiresAt: string };
 }
 
 /** Workflow expertise -> the departments the call UI knows. */
@@ -316,7 +318,7 @@ export class DemoSession {
 	static async start(url: string, productMap?: unknown, graph?: GraphContext) {
 		const s = new DemoSession(graph ? graph.entryUrl : url, productMap, graph);
 		log(s.id, 'session.start', { url: s.lastUrl, mode: graph ? 'graph' : 'free', graphId: graph?.graphId, model: MODEL, fallback: FALLBACK, baseURL: process.env.LLM_BASE_URL, allowed: [...s.allowed], logFile: logFile(s.id) }, { productMap });
-		s.browser = await openBrowser();
+		s.browser = await openBrowser(graph?.egress);
 		// Graph mode: no free browser tools at all; demonstrations go through plan_demo/run_demo.
 		// Otherwise every action is followed by a fresh snapshot, so the model never needs to ask for one.
 		s.tools = graph
@@ -990,7 +992,7 @@ export class DemoSession {
 		} catch (e) {
 			log(this.id, 'browser.crashed', { name, ...errInfo(e) });
 			await this.browser.close().catch(() => {});
-			this.browser = await openBrowser();
+			this.browser = await openBrowser(this.graph?.egress);
 			const nav = await this.browser.call('browser_navigate', { url: this.lastUrl });
 			log(this.id, nav.ok ? 'browser.recovered' : 'browser.recover_failed', { url: this.lastUrl });
 			return { ok: false, text: `The browser had to restart and is back on ${this.lastUrl}. Check the new page snapshot before continuing.` };

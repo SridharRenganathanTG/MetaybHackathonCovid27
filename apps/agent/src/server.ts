@@ -59,6 +59,15 @@ async function endSession(id: string, why: string) {
 	orphanTimers.delete(id);
 	log(id, 'session.ended', { why });
 	await session.close().catch((err) => log(id, 'session.close_failed', errInfo(err)));
+	await revokeEgress(id, session.graph);
+}
+
+/** The session's egress credential dies with it (it also expires on its own). */
+async function revokeEgress(id: string, graph: GraphContext | undefined) {
+	if (!graph?.egress) return;
+	await discovery.revokeEgressCredential(graph.egress.username)
+		.then((r) => log(id, 'egress.revoked', { revoked: r.revoked }))
+		.catch((err) => log(id, 'egress.revoke_failed', { code: (err as DiscoveryApiError).code }));
 }
 setInterval(() => {
 	const now = Date.now();
@@ -103,7 +112,10 @@ async function graphContext(graphId: string): Promise<GraphContext> {
 	const graph = await discovery.graph(graphId);
 	const origin = new URL(graph.product.origin).origin;
 	const { category, businessPurpose, audience } = graph.product;
+	// Phase 8: a host authorised only for the preparation session needs this session's own egress credential.
+	const { credential } = await discovery.egressCredential(graphId);
 	return {
+		...(credential ? { egress: credential } : {}),
 		graphId,
 		productName: graph.product.displayName,
 		// What the analysis inferred the product is for, from the explored site; the only basis for describing it.
@@ -127,11 +139,18 @@ app.post('/sessions', async (req, res) => {
 		} catch (err) {
 			const e = err as DiscoveryApiError;
 			log('server', 'session.graph_failed', { graphId: body.data.graphId, code: e.code, status: e.status });
+			if (e.code === 'DOMAIN_NOT_AUTHORISED') return res.status(403).json({ error: "This product's site is no longer authorised for a demo. Prepare it again." });
 			return res.status(e.status === 404 ? 404 : 502).json({ error: e.status === 404 ? 'The prepared product has expired. Prepare it again.' : 'The product knowledge service is unavailable.' });
 		}
 	}
 
-	const session = await DemoSession.start(body.data.url, body.data.productMap, graph);
+	let session: DemoSession;
+	try {
+		session = await DemoSession.start(body.data.url, body.data.productMap, graph);
+	} catch (err) {
+		await revokeEgress('server', graph);
+		throw err;
+	}
 	sessions.set(session.id, session);
 	const token = randomBytes(24).toString('base64url');
 	sessionTokens.set(session.id, token);

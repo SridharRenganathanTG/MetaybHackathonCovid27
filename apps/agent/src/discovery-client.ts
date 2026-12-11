@@ -101,7 +101,7 @@ export const CapabilitySummary = z.object({
 }).passthrough();
 export type CapabilitySummary = z.infer<typeof CapabilitySummary>;
 
-async function call<T>(schema: z.ZodType<T>, method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function call<T>(schema: z.ZodType<T>, method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
 	const key = process.env.DISCOVERY_API_KEY;
 	if (!key) throw new DiscoveryApiError(0, 'NOT_CONFIGURED', 'DISCOVERY_API_KEY is not set, so the product graph is unavailable.');
 	const timeout = AbortSignal.timeout(TIMEOUT_MS);
@@ -126,8 +126,20 @@ const graphPath = (graphId: string) => {
 	return `/graph/${graphId}`;
 };
 
+/** Phase 8: proxy credential for a graph whose host was authorised for its preparation session; null when configured. */
+export const EgressCredentialResponse = z.object({
+	credential: z.object({ username: z.uuid(), password: z.string().min(16).max(200), expiresAt: z.string() }).nullable(),
+	host: z.string().optional(),
+});
+export type EgressCredentialResponse = z.infer<typeof EgressCredentialResponse>;
+
 export const discovery = {
 	graph: (graphId: string) => call(GraphView, 'GET', graphPath(graphId)),
+	egressCredential: (graphId: string) => call(EgressCredentialResponse, 'POST', `${graphPath(graphId)}/egress-credential`, {}),
+	revokeEgressCredential: (grantId: string) => {
+		if (!uuid.safeParse(grantId).success) throw new DiscoveryApiError(400, 'INVALID_GRANT_ID', 'grantId must be a credential id');
+		return call(z.object({ revoked: z.boolean() }), 'DELETE', `/egress-credential/${grantId}`);
+	},
 	capabilities: (graphId: string) =>
 		call(z.union([z.array(CapabilitySummary), z.object({ capabilities: z.array(CapabilitySummary) }).passthrough()]), 'GET', `${graphPath(graphId)}/capabilities`)
 			.then((r) => (Array.isArray(r) ? r : r.capabilities)),

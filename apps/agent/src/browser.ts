@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type OpenAI from 'openai';
 import { createRequire } from 'node:module';
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -31,11 +31,22 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 	}).on('error', reject);
 });
 
-export async function openBrowser() {
+/** Session-scoped egress credential from the discovery API (Phase 8): lets the proxy allow the graph's own host. */
+export interface EgressCredential {
+	username: string;
+	password: string;
+}
+
+export async function openBrowser(egress?: EgressCredential) {
 	// A DevTools port on the browser MCP launches, so the console can stream its screen (local only).
 	const cdpPort = await freePort();
 	const config = join(tmpdir(), `metamate-mcp-${cdpPort}.json`);
-	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args: [`--remote-debugging-port=${cdpPort}`] } } }));
+	const proxyUrl = process.env.AGENT_EGRESS_PROXY_URL;
+	// With a session credential, the proxy (still the same egress proxy) goes in the launch options, never on
+	// the command line, so the secret does not appear in the process list. The file is owner-only and removed
+	// once the browser has started. Chromium answers the proxy's 407 challenge with it.
+	const proxy = proxyUrl && egress ? { server: proxyUrl, username: egress.username, password: egress.password } : undefined;
+	await writeFile(config, JSON.stringify({ browser: { launchOptions: { args: [`--remote-debugging-port=${cdpPort}`], ...(proxy ? { proxy } : {}) } } }), { mode: 0o600 });
 
 	const client = new Client({ name: 'metamate', version: '0.1.0' });
 	await client.connect(new StdioClientTransport({
@@ -46,10 +57,13 @@ export async function openBrowser() {
 		// goes through the discovery API's egress proxy, which applies its DNS-pinned IP policy, domain and port
 		// allowlists to each request and redirect hop. --block-service-workers keeps workers from bypassing it.
 		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', '1280,800', '--init-script', CURSOR_SCRIPT, '--config', config,
-			...(process.env.AGENT_EGRESS_PROXY_URL ? ['--proxy-server', process.env.AGENT_EGRESS_PROXY_URL, '--block-service-workers'] : []),
+			...(proxyUrl ? [...(proxy ? [] : ['--proxy-server', proxyUrl]), '--block-service-workers'] : []),
 			...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
 		stderr: 'inherit',
 	}));
+
+	// The MCP server has read its config by now; a credential must not linger on disk.
+	if (proxy) await rm(config, { force: true });
 
 	const tools: OpenAI.ChatCompletionTool[] = (await client.listTools()).tools
 		.filter((t) => ALLOWED.has(t.name))
