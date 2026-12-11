@@ -51,6 +51,10 @@ export type DemoEvent =
   | { type: "workflow.finished"; workflowId: string; outcome: string; verified: string[]; failed: string[]; skipped: string[]; escalations: number; ms: number }
   | { type: "handoff.requested"; department: Department; reason: string; question: string; briefing?: string; escalationId?: string }
   | { type: "human.joined"; name: string; role: string }
+  /** Phase 7: the expert handed the call back to MetaMate, or left the room. */
+  | { type: "human.left"; name: string; why: "left" | "handed_back" }
+  /** Phase 7: the expert's camera, from LiveKit (null when it stops). */
+  | { type: "human.video"; stream: MediaStream | null }
   | { type: "human.message"; name: string; text: string }
   | { type: "session.ended" };
 

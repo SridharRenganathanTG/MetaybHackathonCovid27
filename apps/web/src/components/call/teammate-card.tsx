@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 import { departmentLabel, type Handoff } from "@/lib/demo/types";
 
@@ -6,8 +7,21 @@ import { departmentLabel, type Handoff } from "@/lib/demo/types";
  * "requested" only says the request was recorded: nobody is shown as joining until a "human.joined"
  * event confirms it. Then it shrinks to a small pill.
  */
-export function TeammateCard({ handoff, compact }: { handoff: Handoff; compact: boolean }) {
+export function TeammateCard({
+  handoff,
+  compact,
+  video,
+}: {
+  handoff: Handoff;
+  compact: boolean;
+  /** Phase 7: the expert's camera from LiveKit, shown once they have joined. */
+  video?: MediaStream | null;
+}) {
   const dept = departmentLabel[handoff.department];
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.srcObject = video ?? null;
+  }, [video, handoff.status]);
 
   if (handoff.status === "joined" && compact) {
     return (
@@ -45,6 +59,10 @@ export function TeammateCard({ handoff, compact }: { handoff: Handoff; compact: 
           </div>
         </div>
       </div>
+
+      {joined && video && (
+        <video ref={videoRef} autoPlay playsInline muted className="mt-3 aspect-video w-full rounded-xl bg-surface object-cover" />
+      )}
 
       <div className="mt-3 rounded-xl bg-human-soft px-3 py-2.5">
         <div className="text-[10px] font-semibold tracking-wider text-human uppercase">Your question</div>

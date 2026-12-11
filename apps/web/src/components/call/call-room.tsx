@@ -80,6 +80,8 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const [visited, setVisited] = useState<string[]>([]);
   const [actionLabel, setActionLabel] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
+  // Phase 7: the expert's camera, from LiveKit, while they are in the call.
+  const [expertVideo, setExpertVideo] = useState<MediaStream | null>(null);
   const [joinedAt, setJoinedAt] = useState<number | null>(null);
   const [voiceOn, setVoiceOn] = useState(true);
   const [captionsOn, setCaptionsOn] = useState(true);
@@ -290,6 +292,15 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           setJoinedAt(Date.now());
           addLine("system", "", `${e.name} (${e.role}) joined`);
           break;
+        case "human.left":
+          // Phase 7: the expert handed back or left; MetaMate has the floor again.
+          setHandoff(null);
+          setExpertVideo(null);
+          addLine("system", "", e.why === "left" ? `${e.name} left the call` : `${e.name} handed the call back to MetaMate`);
+          break;
+        case "human.video":
+          setExpertVideo(e.stream);
+          break;
         case "human.message":
           addLine("human", e.name, e.text);
           showCaption("human", e.name, e.text);
@@ -333,8 +344,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   }, [started, ended]);
 
   // Which product and agent this page uses (read from the URL, so only in the browser)
+  // (After the first paint: the server render has no URL to read, so both renders must match first.)
   useEffect(() => {
-    setTarget(getDemoTarget());
+    const frame = requestAnimationFrame(() => setTarget(getDemoTarget()));
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   // Track real full screen (the prospect can leave it with Esc)
@@ -353,12 +366,14 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     if (!started) return;
-    wakeControls();
+    // Controls start visible; arm the timer that fades them out (wakeControls() brings them back).
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setControlsVisible(false), CONTROLS_HIDE_MS);
     return () => {
       if (hideTimer.current) clearTimeout(hideTimer.current);
       if (spotTimer.current) clearTimeout(spotTimer.current);
     };
-  }, [started, wakeControls]);
+  }, [started]);
 
   function start(withMic: boolean, chosenUrl?: string) {
     // Must run inside the click: browsers only allow full screen and sound after a user gesture.
@@ -593,7 +608,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       {/* Teammate requested or joined */}
       {handoff && (
         <div className="absolute top-20 right-4 z-30">
-          <TeammateCard handoff={handoff} compact={cardCompact} />
+          <TeammateCard handoff={handoff} compact={cardCompact && !expertVideo} video={expertVideo} />
         </div>
       )}
 

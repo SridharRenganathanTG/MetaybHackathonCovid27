@@ -90,7 +90,10 @@ type AgentWireEvent =
       type: "done";
       response: { message?: string; narration?: string[]; stopped?: string };
     }
-  | { type: "error"; error: string };
+  | { type: "error"; error: string }
+  /** Phase 7: the agent saw an expert connect to the LiveKit room (its own ParticipantConnected event). */
+  | { type: "human.joined"; name: string; role: string; escalationId: string }
+  | { type: "human.left" | "human.handback"; name: string; escalationId: string };
 
 import type { Room } from "livekit-client";
 
@@ -329,7 +332,13 @@ export class LiveDemoAgent implements DemoAgent {
   private async joinLiveKit(roomName: string, gen: number) {
     try {
       const { Room, RoomEvent, Track } = await import("livekit-client");
-      const res = await fetch(`/api/token?${new URLSearchParams({ room: roomName, name: "Prospect" })}`);
+      // Phase 7: with this session's token the prospect may also publish a microphone (used only while an
+      // expert is in the call); without it, the token is subscribe-only as before.
+      const session = this.sessionId && this.sessionToken ? { id: this.sessionId, token: this.sessionToken } : null;
+      const res = await fetch(
+        `/api/token?${new URLSearchParams({ room: roomName, name: "Prospect", ...(session ? { session: session.id } : {}) })}`,
+        session ? { headers: { "x-session-token": session.token } } : undefined,
+      );
       const body = (await res.json().catch(() => ({}))) as { token?: string; serverUrl?: string; error?: string };
       if (!res.ok || !body.token || !body.serverUrl) throw new Error(body.error ?? `LiveKit token failed (HTTP ${res.status})`);
       if (this.closed || gen !== this.gen) return;
@@ -347,11 +356,20 @@ export class LiveDemoAgent implements DemoAgent {
         this.emit({ type: "screen.video", stream: null });
       };
 
-      room.on(RoomEvent.TrackSubscribed, (track, publication) => {
+      room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         if (isScreen(publication.source, track.kind)) show(track);
+        // Phase 7: an expert's camera and voice (identities minted by /api/token for an escalation key).
+        if (participant.identity.startsWith("expert:")) {
+          if (track.kind === Track.Kind.Video) this.emit({ type: "human.video", stream: new MediaStream([track.mediaStreamTrack]) });
+          if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach());
+        }
       });
-      room.on(RoomEvent.TrackUnsubscribed, (track, publication) => {
+      room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
         if (isScreen(publication.source, track.kind)) hide();
+        if (participant.identity.startsWith("expert:")) {
+          if (track.kind === Track.Kind.Video) this.emit({ type: "human.video", stream: null });
+          track.detach().forEach((el) => el.remove());
+        }
       });
       room.on(RoomEvent.Disconnected, () => {
         if (this.lkVideo) hide();
@@ -460,6 +478,19 @@ export class LiveDemoAgent implements DemoAgent {
       }
       case "error":
         this.emit({ type: "agent.error", message: ev.error });
+        break;
+      case "human.joined":
+        // Reported by the agent from LiveKit's own join event. The expert needs to hear the prospect now.
+        this.stopPlayback();
+        this.emit({ type: "human.joined", name: ev.name, role: ev.role });
+        void this.lk?.localParticipant.setMicrophoneEnabled(true).catch((err: Error) => {
+          this.emit({ type: "agent.error", message: `The expert can't hear you: ${err.message}` });
+        });
+        break;
+      case "human.left":
+      case "human.handback":
+        void this.lk?.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);
+        this.emit({ type: "human.left", name: ev.name, why: ev.type === "human.left" ? "left" : "handed_back" });
         break;
     }
   }

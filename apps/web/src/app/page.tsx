@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -286,9 +287,9 @@ function Footer() {
               </a>
             </li>
             <li>
-              <a href="/demo/new" className="text-muted hover:text-fg">
+              <Link href="/demo/new" className="text-muted hover:text-fg">
                 Start a demo
-              </a>
+              </Link>
             </li>
           </ul>
         </div>
