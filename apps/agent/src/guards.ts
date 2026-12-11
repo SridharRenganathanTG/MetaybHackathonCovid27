@@ -91,3 +91,24 @@ export async function checkInput(text: string, signal?: AbortSignal): Promise<{ 
 		return { verdict: 'unknown', error: (e as Error).message };
 	}
 }
+
+/** A sentence saying a person has joined, is joining or is on the way. */
+const JOIN_CLAIM = /\b(?:(?:is|are|will be)\s+(?:now\s+)?(?:joining|on (?:their|his|her|the|its) way|coming (?:in|over|to join))|(?:'s|'re)\s+(?:now\s+)?(?:joining|on (?:their|his|her|the|its) way)|(?:has|have|'s|'ve)\s+(?:now\s+|just\s+)?joined|will\s+(?:now\s+)?join|joining\s+(?:us|the call|now|shortly|in a moment))\b/i;
+const JOIN_CLAIM_REPLACEMENT = "I've asked a colleague to follow up on this.";
+
+/**
+ * No collaboration service confirms that anyone joins a call, so MetaMate may never say a person has
+ * joined or is joining. Each such sentence becomes one honest line (said once).
+ */
+export function withoutJoinClaims(text: string): string {
+	if (!JOIN_CLAIM.test(text)) return text;
+	const sentences = text.match(/[^.!?]+[.!?]*\s*/g) ?? [text];
+	let replaced = false;
+	const kept = sentences.filter((s) => {
+		if (!JOIN_CLAIM.test(s)) return true;
+		if (replaced) return false;
+		replaced = true;
+		return true;
+	});
+	return kept.map((s) => (JOIN_CLAIM.test(s) ? `${JOIN_CLAIM_REPLACEMENT} ` : s)).join('').trim();
+}

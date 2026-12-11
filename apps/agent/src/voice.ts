@@ -106,6 +106,14 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 		send({ type: 'stop_audio' });
 	};
 
+	// Lets a running demonstration wait until its narration has been heard before moving the screen on.
+	session.speechIdle = async (signal, maxMs) => {
+		const until = Date.now() + maxMs;
+		while (!signal.aborted && Date.now() < until && client.readyState === WebSocket.OPEN && (speaking || queue.length || Date.now() < audioEndsAt)) {
+			await new Promise((r) => setTimeout(r, 100));
+		}
+	};
+
 	// ── One agent turn, from a finished spoken or typed message ──
 	const runTurn = async (text: string) => {
 		turnStartedAt = Date.now();
@@ -225,6 +233,7 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 
 	client.on('close', () => {
 		log(id, 'voice.disconnected');
+		session.speechIdle = undefined;
 		clearTimeout(heardTimer);
 		stopSpeaking();
 		if (flux?.readyState === WebSocket.OPEN) flux.send(JSON.stringify({ type: 'CloseStream' }));

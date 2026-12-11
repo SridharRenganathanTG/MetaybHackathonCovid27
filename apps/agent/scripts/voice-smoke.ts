@@ -23,9 +23,11 @@ async function talk(ws: WebSocket, pcm: Buffer) {
 	}
 }
 
-const { sessionId } = await (await fetch(`${BASE}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'https://demo.playwright.dev/todomvc' }) })).json() as { sessionId: string };
+// The agent API needs the service secret; the session's own token opens its voice socket and ends it.
+const SERVICE: Record<string, string> = process.env.AGENT_SERVICE_SECRET ? { 'x-agent-secret': process.env.AGENT_SERVICE_SECRET } : {};
+const { sessionId, token } = await (await fetch(`${BASE}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', ...SERVICE }, body: JSON.stringify({ url: process.env.VOICE_SMOKE_URL ?? 'https://demo.playwright.dev/todomvc' }) })).json() as { sessionId: string; token: string };
 console.log('session', sessionId);
-const ws = new WebSocket(`${BASE.replace('http', 'ws')}/sessions/${sessionId}/voice`);
+const ws = new WebSocket(`${BASE.replace('http', 'ws')}/sessions/${sessionId}/voice?token=${encodeURIComponent(token)}`);
 await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
 
 const events: any[] = [];
@@ -76,5 +78,5 @@ try {
 	console.log('VOICE SMOKE PASS');
 } finally {
 	ws.close();
-	await fetch(`${BASE}/sessions/${sessionId}`, { method: 'DELETE' });
+	await fetch(`${BASE}/sessions/${sessionId}`, { method: 'DELETE', headers: { ...SERVICE, 'x-session-token': token } });
 }

@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedOrigins, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine } from './guards.ts';
+import { allowedOrigins, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine, withoutJoinClaims } from './guards.ts';
+
+test('never says a colleague joined or is joining', () => {
+	const fixed = "I've asked a colleague to follow up on this.";
+	assert.equal(withoutJoinClaims('A pricing colleague is joining to give you the 50-user cost details.'), fixed);
+	assert.equal(withoutJoinClaims("Here are the orders. Sam has joined the call! They'll be joining us now."), `Here are the orders. ${fixed}`);
+	assert.equal(withoutJoinClaims('Someone from sales will join shortly.'), fixed);
+	assert.equal(withoutJoinClaims("A colleague's on their way."), fixed);
+	// Ordinary sentences stay as they are.
+	for (const ok of ['This report joins sales and stock data.', "I've asked a colleague to follow up on this.", 'You can join orders to suppliers.']) {
+		assert.equal(withoutJoinClaims(ok), ok);
+	}
+});
 
 test('allowed origins: demo URL plus product map pages (absolute and relative)', () => {
 	const allowed = allowedOrigins('https://app.example.com/dash', {

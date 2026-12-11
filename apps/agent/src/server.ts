@@ -1,9 +1,11 @@
 import express from 'express';
 import { z } from 'zod';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { DemoSession } from './agent.ts';
+import { DemoSession, type GraphContext } from './agent.ts';
+import { discovery, DiscoveryApiError } from './discovery-client.ts';
 import { joinCall } from './livekit.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
@@ -11,6 +13,51 @@ import { errInfo, log } from './log.ts';
 
 // shortcut: sessions live in memory on this machine (one headed browser each); move to a worker registry if we scale past one box.
 const sessions = new Map<string, DemoSession>();
+// Per-session secret handed to the page that started it: required for its voice socket and to end it.
+const sessionTokens = new Map<string, string>();
+
+// ── Access control ──
+// Server-to-server callers (the web app's API routes) present AGENT_SERVICE_SECRET. Browsers never see it;
+// they only get the token of their own session. Without a secret configured the agent refuses to start in
+// production and warns in development.
+const SECRET = process.env.AGENT_SERVICE_SECRET ?? '';
+if (!SECRET && process.env.NODE_ENV === 'production') throw new Error('AGENT_SERVICE_SECRET must be set in production');
+if (!SECRET) console.warn('[agent] AGENT_SERVICE_SECRET is not set: the agent API is unauthenticated (development only).');
+const sameSecret = (given: string | undefined, expected: string) => {
+	const a = Buffer.from(given ?? '');
+	const b = Buffer.from(expected);
+	return a.length === b.length && timingSafeEqual(a, b);
+};
+const requireService: express.RequestHandler = (req, res, next) => {
+	if (SECRET && !sameSecret(req.get('x-agent-secret'), SECRET)) return void res.status(401).json({ error: 'Unauthorised' });
+	next();
+};
+const ownsSession = (id: string, token: string | undefined | null) => {
+	const expected = sessionTokens.get(id);
+	return !!expected && sameSecret(token ?? undefined, expected);
+};
+
+// ── Bounded lifetime: every session holds a browser, so cap them and reap idle or old ones ──
+const num = (v: string | undefined, d: number) => (v && Number(v) > 0 ? Number(v) : d);
+const MAX_SESSIONS = num(process.env.AGENT_MAX_SESSIONS, 4);
+const IDLE_MS = num(process.env.AGENT_SESSION_IDLE_MS, 10 * 60_000);
+const MAX_AGE_MS = num(process.env.AGENT_SESSION_MAX_MS, 60 * 60_000);
+
+async function endSession(id: string, why: string) {
+	const session = sessions.get(id);
+	if (!session) return;
+	sessions.delete(id);
+	sessionTokens.delete(id);
+	log(id, 'session.ended', { why });
+	await session.close().catch((err) => log(id, 'session.close_failed', errInfo(err)));
+}
+setInterval(() => {
+	const now = Date.now();
+	for (const [id, s] of sessions) {
+		if (now - s.createdAt > MAX_AGE_MS) void endSession(id, 'max_age');
+		else if (!s.busy && now - s.lastActivity > IDLE_MS) void endSession(id, 'idle');
+	}
+}, 30_000).unref();
 
 // Log under the session's file only for known ids; a raw URL segment must never become a file path.
 const logId = (req: express.Request) => {
@@ -23,36 +70,64 @@ const StartBody = z.object({
 	productMap: z.unknown().optional(),
 	// LiveKit room to join: the browser is screen-shared there and the call chat drives the agent.
 	room: z.string().regex(/^[\w-]{1,64}$/).optional(),
+	// Graph mode: a Product Capability Graph prepared by the discovery API. Its entry URL replaces `url`.
+	graphId: z.uuid().optional(),
 });
 const MessageBody = z.object({ text: z.string().trim().min(1).max(2000) });
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
-// Agent console for watching and chatting with the agent: open http://localhost:PORT/
-app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+// Agent console for watching and chatting with the agent (http://localhost:PORT/). It talks to the API
+// without credentials, so it is only served when explicitly enabled for local debugging.
+if (process.env.AGENT_CONSOLE === '1') app.use(express.static(join(dirname(fileURLToPath(import.meta.url)), '..', 'public')));
+app.get('/health', (_req, res) => void res.json({ ok: true, sessions: sessions.size }));
 app.use((req, res, next) => {
 	const t = Date.now();
 	res.on('finish', () => log(logId(req), res.statusCode >= 400 ? 'http.failed' : 'http', { method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - t }));
 	next();
 });
+app.use('/sessions', requireService);
+
+/** The graph's product and entry URL, from the discovery API (server-owned, never from the client). */
+async function graphContext(graphId: string): Promise<GraphContext> {
+	const graph = await discovery.graph(graphId);
+	const origin = new URL(graph.product.origin).origin;
+	return { graphId, productName: graph.product.displayName, origin, entryUrl: new URL(graph.product.entryPath, origin).href };
+}
 
 app.post('/sessions', async (req, res) => {
 	const body = StartBody.safeParse(req.body);
 	if (!body.success) return res.status(400).json({ error: z.prettifyError(body.error) });
-	const session = await DemoSession.start(body.data.url, body.data.productMap);
+	if (sessions.size >= MAX_SESSIONS) return res.status(503).json({ error: 'MetaMate is busy with other demos. Try again in a few minutes.' });
+
+	let graph: GraphContext | undefined;
+	if (body.data.graphId) {
+		// The agent browser must sit behind the discovery network policy before it opens a prepared product.
+		if (!process.env.AGENT_EGRESS_PROXY_URL) return res.status(503).json({ error: 'Graph demos need AGENT_EGRESS_PROXY_URL (the discovery egress proxy).' });
+		try {
+			graph = await graphContext(body.data.graphId);
+		} catch (err) {
+			const e = err as DiscoveryApiError;
+			log('server', 'session.graph_failed', { graphId: body.data.graphId, code: e.code, status: e.status });
+			return res.status(e.status === 404 ? 404 : 502).json({ error: e.status === 404 ? 'The prepared product has expired. Prepare it again.' : 'The product knowledge service is unavailable.' });
+		}
+	}
+
+	const session = await DemoSession.start(body.data.url, body.data.productMap, graph);
 	sessions.set(session.id, session);
+	const token = randomBytes(24).toString('base64url');
+	sessionTokens.set(session.id, token);
 	if (body.data.room) {
 		try {
 			session.call = await joinCall(body.data.room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from));
 			log(session.id, 'call.joined', { room: body.data.room });
 		} catch (err) {
 			log(session.id, 'call.join_failed', { room: body.data.room, ...errInfo(err) });
-			sessions.delete(session.id);
-			await session.close();
+			await endSession(session.id, 'call_join_failed');
 			return res.status(502).json({ error: (err as Error).message });
 		}
 	}
-	res.status(201).json({ sessionId: session.id, model: process.env.LLM_MODEL });
+	res.status(201).json({ sessionId: session.id, token, model: process.env.LLM_MODEL, mode: graph ? 'graph' : 'free', ...(graph ? { product: graph.productName } : {}) });
 });
 
 // A chat message in the call is a turn like POST /messages; progress and the answer go back to the chat.
@@ -67,7 +142,7 @@ async function chatTurn(session: DemoSession, text: string, from: string) {
 	try {
 		const r = await session.ask(text, (e) => {
 			if (e.type === 'say' && !e.filler) void say(e.text);
-			if (e.type === 'escalate') void say(`Bringing in a ${e.department} colleague: ${e.reason}`);
+			if (e.type === 'escalate') void say(`Requesting a ${e.department} colleague: ${e.reason}`);
 		});
 		if (r.stopped !== 'interrupted' && r.message && r.message !== r.narration.at(-1)) await say(r.message);
 	} catch (err) {
@@ -78,7 +153,7 @@ async function chatTurn(session: DemoSession, text: string, from: string) {
 
 app.post('/sessions/:id/messages', async (req, res) => {
 	const session = sessions.get(req.params.id);
-	if (!session) return res.status(404).json({ error: 'No such session' });
+	if (!session || !ownsSession(req.params.id, req.get('x-session-token'))) return res.status(404).json({ error: 'No such session' });
 	const body = MessageBody.safeParse(req.body);
 	if (!body.success) return res.status(400).json({ error: z.prettifyError(body.error) });
 	// A new message interrupts the turn in progress (barge-in); the interrupted request gets stopped: 'interrupted'.
@@ -100,10 +175,8 @@ app.post('/sessions/:id/messages', async (req, res) => {
 });
 
 app.delete('/sessions/:id', async (req, res) => {
-	const session = sessions.get(req.params.id);
-	if (!session) return res.status(404).json({ error: 'No such session' });
-	sessions.delete(req.params.id);
-	await session.close();
+	if (!sessions.has(req.params.id) || !ownsSession(req.params.id, req.get('x-session-token'))) return res.status(404).json({ error: 'No such session' });
+	await endSession(req.params.id, 'deleted');
 	res.status(204).end();
 });
 
@@ -120,12 +193,13 @@ const server = app.listen(port, (err) => {
 	console.log(`MetaMate agent on http://localhost:${port} (model: ${process.env.LLM_MODEL})`);
 });
 
-// Voice: one WebSocket per session at /sessions/:id/voice (see voice.ts for the protocol).
-const wss = new WebSocketServer({ noServer: true });
+// Voice: one WebSocket per session at /sessions/:id/voice?token=<session token> (see voice.ts for the protocol).
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1_000_000 });
 server.on('upgrade', (req, socket, head) => {
-	const id = /^\/sessions\/([^/]+)\/voice$/.exec(new URL(req.url ?? '', 'http://x').pathname)?.[1];
+	const url = new URL(req.url ?? '', 'http://x');
+	const id = /^\/sessions\/([^/]+)\/voice$/.exec(url.pathname)?.[1];
 	const session = id && sessions.get(id);
-	if (!session) {
+	if (!session || !ownsSession(id, url.searchParams.get('token'))) {
 		socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
 		return;
 	}

@@ -20,7 +20,9 @@ export type OnChat = (text: string, from: string) => void;
 
 export async function joinCall(roomName: string, cdpPort: () => number | undefined, onChat: OnChat) {
 	// Same token endpoint the web app uses, so the agent needs no LiveKit secrets of its own.
-	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`);
+	const res = await fetch(`${WEB_URL}/api/token?${new URLSearchParams({ room: roomName, name: 'MetaMate' })}`, {
+		headers: process.env.AGENT_SERVICE_SECRET ? { 'x-agent-secret': process.env.AGENT_SERVICE_SECRET } : {},
+	});
 	const body = TokenResponse.safeParse(await res.json().catch(() => null));
 	if (!res.ok || !body.success) throw new Error(`Could not get a LiveKit token from ${WEB_URL} (HTTP ${res.status})`);
 

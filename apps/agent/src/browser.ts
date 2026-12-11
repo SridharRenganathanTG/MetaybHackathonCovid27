@@ -42,7 +42,12 @@ export async function openBrowser() {
 		command: process.execPath,
 		// --isolated: in-memory profile, so several sessions don't fight over one profile dir.
 		// --codegen none: drop the generated-code echo from results; fewer tokens for the model.
-		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', '1280,800', '--init-script', CURSOR_SCRIPT, '--config', config, ...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
+		// AGENT_EGRESS_PROXY_URL: every request (loopback included: Playwright forces <-loopback> through a proxy)
+		// goes through the discovery API's egress proxy, which applies its DNS-pinned IP policy, domain and port
+		// allowlists to each request and redirect hop. --block-service-workers keeps workers from bypassing it.
+		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', '1280,800', '--init-script', CURSOR_SCRIPT, '--config', config,
+			...(process.env.AGENT_EGRESS_PROXY_URL ? ['--proxy-server', process.env.AGENT_EGRESS_PROXY_URL, '--block-service-workers'] : []),
+			...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
 		stderr: 'inherit',
 	}));
 
