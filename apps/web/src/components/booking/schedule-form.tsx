@@ -26,6 +26,8 @@ export function ScheduleForm() {
   useEffect(() => {
     const p = lastProspect();
     if (!p?.name || !p.email) return;
+    // No website yet: show the form so they can add it (it's required)
+    if (!p.url) return setForm((f) => ({ ...f, name: p.name, email: p.email, company: p.company }));
     setForm((f) => ({ ...f, name: p.name, email: p.email, company: p.company, productUrl: p.url ?? f.productUrl }));
     setKnown(true);
   }, []);
@@ -57,6 +59,10 @@ export function ScheduleForm() {
   async function book(e: React.FormEvent) {
     e.preventDefault();
     if (!start) return setError("Pick a time.");
+    if (!form.productUrl.trim()) {
+      setKnown(false);
+      return setError("Enter your product's website, like https://your-product.com");
+    }
     setBusy(true);
     setError(null);
     const res = await fetch("/api/bookings", {
@@ -339,6 +345,7 @@ export function ScheduleForm() {
             <label>
               <span className="text-sm font-medium">Product website</span>
               <input
+                required
                 value={form.productUrl}
                 placeholder="https://your-product.com"
                 onChange={(e) => setForm({ ...form, productUrl: e.target.value })}

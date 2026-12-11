@@ -204,19 +204,7 @@ function StartDemoDialog({ onClose }: { onClose: () => void }) {
                 />
               </label>
               <label className="sm:col-span-2">
-                <span className={cn(label, "flex items-center justify-between")}>
-                  Product website
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForm({ ...form, url: `${window.location.origin}/stockpilot/dashboard` });
-                      setError(null);
-                    }}
-                    className="cursor-pointer font-medium text-purple hover:underline"
-                  >
-                    Try our sample app
-                  </button>
-                </span>
+                <span className={label}>Product website</span>
                 <span className="relative block">
                   <svg
                     viewBox="0 0 24 24"
