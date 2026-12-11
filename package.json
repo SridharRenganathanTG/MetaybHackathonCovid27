@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev": "concurrently -n web,agent -c cyan,magenta \"npm run dev:web\" \"npm run dev:agent\"",
+    "dev:lan": "node scripts/dev-lan.mjs",
     "dev:web": "npm run dev --workspace=apps/web",
     "dev:agent": "npm run dev --workspace=apps/agent",
     "dev:api": "npm run dev --workspace=apps/api",

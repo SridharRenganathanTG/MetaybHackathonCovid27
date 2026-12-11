@@ -50,6 +50,16 @@ export const isYes = (text: string) =>
 	/^\W*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|do it|please do|confirm(?:ed)?|absolutely|go for it|of course)\b/i.test(text) &&
 	!/\b(?:no|not|don'?t|never|cancel|stop|wait)\b/i.test(text);
 
+/** Lowercase, spoken "at"/"dot" turned into symbols, all spaces gone: "Jane Doe at Acme dot com" -> "janedoe@acme.com". */
+const squash = (s: string) => s.toLowerCase().replace(/\s+at\s+/g, '@').replace(/\s+dot\s+/g, '.').replace(/\s+/g, '');
+
+/** True if the prospect gave this email address themselves, typed or spoken ("jane at acme dot com").
+ *  Invites only go to an address the prospect said, never to one the model or a web page made up. */
+export const heardEmail = (email: string, prospectSaid: string[]) => {
+	const want = squash(email);
+	return prospectSaid.some((t) => squash(t).includes(want));
+};
+
 /** The snapshot line for an element ref, e.g. `- button "Delete" [ref=e23]`. */
 export const snapshotLine = (snapshot: string, ref: string) =>
 	snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))?.trim();
