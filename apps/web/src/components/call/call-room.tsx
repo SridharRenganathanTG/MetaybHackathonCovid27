@@ -13,7 +13,7 @@ import { AskInput, Participants, TranscriptFeed } from "./call-layout";
 import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
 import { loadProspect, rememberProspect, type Prospect } from "@/lib/demo/prospect";
-import { saveReport, type CallReport } from "@/lib/demo/report";
+import { badTags, goodTags, saveFeedback, saveReport, type CallReport } from "@/lib/demo/report";
 import { recordDemo, recordLine } from "@/lib/demo/record";
 import { TeammateCard } from "./teammate-card";
 
