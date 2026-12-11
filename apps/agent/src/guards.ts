@@ -60,6 +60,17 @@ export const heardEmail = (email: string, prospectSaid: string[]) => {
 	return prospectSaid.some((t) => squash(t).includes(want));
 };
 
+// MetaMate's name, plus what speech-to-text makes of it ("Metadata", "Meta made").
+const NAME = /\b(?:meta[\s-]?(?:mate|made|mates|data|met)|metta[\s-]?mate)\b/i;
+
+/** In a call with several people: the request if this was said to MetaMate, else undefined.
+ *  Just the name ("MetaMate?") is not a request yet: the rest usually follows as its own turn. */
+export const addressedRequest = (text: string) => {
+	if (!NAME.test(text)) return undefined;
+	const rest = text.replace(NAME, '').replace(/[^\w\s']/g, ' ').trim();
+	return rest.split(/\s+/).filter(Boolean).length >= 2 ? text : undefined;
+};
+
 /** The snapshot line for an element ref, e.g. `- button "Delete" [ref=e23]`. */
 export const snapshotLine = (snapshot: string, ref: string) =>
 	snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))?.trim();
@@ -72,6 +83,22 @@ export function riskyTarget(args: Record<string, unknown>, snapshot: string): { 
 	const label = [args.element, typeof args.target === 'string' ? snapshotLine(snapshot, args.target) : '']
 		.filter((s) => typeof s === 'string' && s).join(' | ');
 	return BLOCKED.test(label) ? { label, kind: 'blocked' } : CONFIRM.test(label) ? { label, kind: 'confirm' } : undefined;
+}
+
+// ── Spoken output ──
+
+/**
+ * Everything the agent says is spoken by TTS and shown as captions, so strip what reads badly out loud:
+ * markdown (bold, code, headings, bullets), link syntax, and full URLs (kept as just the host).
+ */
+export function speakable(text: string) {
+	return text
+		.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+		.replace(/https?:\/\/([^\s/)]+)[^\s)]*/g, (_, host: string) => host.replace(/^www\./, ''))
+		.replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+)/gm, '')
+		.replace(/\*\*|__|\*|`/g, '')
+		.replace(/\s*\n+\s*/g, ' ')
+		.trim();
 }
 
 // ── Prompt-leak canary ──
@@ -92,7 +119,13 @@ let rail: OpenAI | undefined;
  */
 export async function checkInput(text: string, signal?: AbortSignal): Promise<{ verdict: 'safe' | 'unsafe' | 'unknown'; raw?: string; error?: string }> {
 	try {
-		rail ??= new OpenAI({ baseURL: process.env.LLM_BASE_URL, apiKey: process.env.LLM_API_KEY, timeout: RAIL_TIMEOUT_MS, maxRetries: 0 });
+		// Its own provider is optional: the safety model can stay on NVIDIA while the agent runs elsewhere.
+		rail ??= new OpenAI({
+			baseURL: process.env.LLM_SAFETY_BASE_URL ?? process.env.LLM_BASE_URL,
+			apiKey: process.env.LLM_SAFETY_API_KEY ?? process.env.LLM_API_KEY,
+			timeout: RAIL_TIMEOUT_MS,
+			maxRetries: 0,
+		});
 		const r = await rail.chat.completions.create({ model: RAIL_MODEL, messages: [{ role: 'user', content: text }], max_tokens: 30 }, { signal });
 		const raw = r.choices[0]?.message.content ?? '';
 		const verdict = /user safety:\s*unsafe/i.test(raw) ? 'unsafe' : /user safety:\s*safe/i.test(raw) ? 'safe' : 'unknown';
