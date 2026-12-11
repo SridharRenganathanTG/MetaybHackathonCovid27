@@ -46,10 +46,10 @@ export function createDemoAgent(
   if (target.mode === "mock" || !wsBase) return new MockDemoAgent();
   // The agent's screen comes to this page through LiveKit (room demo-<id>). Set NEXT_PUBLIC_AGENT_JOIN_LIVEKIT=0 to turn it off.
   const room = process.env.NEXT_PUBLIC_AGENT_JOIN_LIVEKIT === "0" ? undefined : roomFor(sessionId);
-  // Graph mode (the discovery API prepares the product first) unless the page has ?graph=0 or
-  // NEXT_PUBLIC_DEMO_GRAPH=0 turns it off, which brings back the original free browsing mode.
+  // Free browsing by default: preparing the product through the discovery API first takes too long at call start.
+  // Graph mode only with NEXT_PUBLIC_DEMO_GRAPH=1 or ?graph=1 on the page.
   const graph =
-    process.env.NEXT_PUBLIC_DEMO_GRAPH !== "0" && new URLSearchParams(window.location.search).get("graph") !== "0";
+    process.env.NEXT_PUBLIC_DEMO_GRAPH === "1" || new URLSearchParams(window.location.search).get("graph") === "1";
   return new LiveDemoAgent({ url: target.url, name: target.name, wsBase, room, graph, signIn });
 }
 
