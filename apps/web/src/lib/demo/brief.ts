@@ -31,7 +31,7 @@ export type BriefInput = {
 
 /** Default first names, so the expert's name field is pre-filled for the demo. */
 const defaultName: Record<Department, string> = {
-  sales: "Priya",
+  sales: "Anish",
   product: "Karthik",
   operations: "Divya",
   business_analyst: "Rahul",
@@ -57,7 +57,7 @@ export function toBrief(sessionId: string, input: BriefInput): HandoffBrief {
 export function getMockBrief(sessionId: string): HandoffBrief {
   return {
     sessionId,
-    member: { name: "Priya", department: "sales" },
+    member: { name: "Anish", department: "sales" },
     prospect: {
       name: "Arun Kumar",
       company: "Kaveri Retail",
