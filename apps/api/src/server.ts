@@ -10,6 +10,13 @@ const server = app.listen(PORT, (error?: Error) => {
     process.exit(1);
   }
   console.log(`MetaMate API running on port ${PORT}`);
+  discoveryModule
+    .start()
+    .then((proxyUrl) => proxyUrl && console.log(`Agent browser egress proxy on ${proxyUrl} (discovery network policy)`))
+    .catch((startError: unknown) => {
+      console.error(`Agent egress proxy failed to start: ${startError instanceof Error ? startError.message : String(startError)}`);
+      process.exit(1);
+    });
 });
 
 function shutdown(signal: string): void {

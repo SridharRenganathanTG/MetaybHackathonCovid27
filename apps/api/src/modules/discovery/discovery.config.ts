@@ -41,6 +41,8 @@ export interface DiscoveryConfig {
   intelligence: IntelligenceConfig;
   graph: GraphConfig;
   workflow: WorkflowConfig;
+  /** Fixed loopback port for the agent browser's egress proxy; 0 = disabled. */
+  agentEgressProxyPort: number;
 }
 
 /** Resource budget for one multi-page exploration. */
@@ -114,7 +116,10 @@ const environmentSchema = z.object({
   DISCOVERY_EXPLORE_MAX_RETRIES_LIMIT: integer(2, 0, 3),
   DISCOVERY_MAX_CONCURRENT_EXPLORATIONS: integer(1, 1, 5),
   DISCOVERY_API_KEYS: z.string().default(""),
-  DISCOVERY_EXPLORE_RATE_LIMIT_PER_MINUTE: integer(6, 1, 600)
+  DISCOVERY_EXPLORE_RATE_LIMIT_PER_MINUTE: integer(6, 1, 600),
+  // Loopback port of a second egress proxy, with the same network policy, for the conversation agent's
+  // browser (Phase 6). 0 disables it.
+  AGENT_EGRESS_PROXY_PORT: integer(0, 0, 65_535)
 });
 
 export const DEFAULT_EXTRACTION_LIMITS: ExtractionLimits = {
@@ -252,7 +257,8 @@ export function loadDiscoveryConfig(env: NodeJS.ProcessEnv = process.env): Disco
     navigation: { ...DEFAULT_NAVIGATION_LIMITS },
     intelligence: loadIntelligenceConfigOrThrow(env),
     graph: loadGraphConfigOrThrow(env),
-    workflow: wrapConfig(() => loadWorkflowConfig(env))
+    workflow: wrapConfig(() => loadWorkflowConfig(env)),
+    agentEgressProxyPort: values.AGENT_EGRESS_PROXY_PORT
   };
 }
 

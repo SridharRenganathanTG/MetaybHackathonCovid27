@@ -61,6 +61,13 @@ export interface StepStateRef {
   /** Path pattern (no query string, ids replaced by ":id"). */
   path: string;
   title: string;
+  /**
+   * Recorded headings of the state (level markers removed, at most 3). Many applications share one title
+   * across screens, so executors must also check these before treating the state as reached.
+   */
+  headings: string[];
+  /** Elements observed in the state with a role locator, for visibility checks (at most 3). */
+  elements: { role: string; name: string }[];
 }
 
 export interface WorkflowStep {

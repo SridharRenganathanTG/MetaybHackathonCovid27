@@ -95,6 +95,22 @@ describe("Demonstration workflow API (mocked AI, real exploration)", { timeout: 
     assert.deepEqual(fetched.body.data, workflow);
   });
 
+  it("gives every state check recorded headings and visible elements, not just URL and title", async () => {
+    provider.reset();
+    const response = await plan("clinic", "Show me patient management and appointments");
+    assert.equal(response.status, 201, response.text);
+    const asserts = response.body.data.steps.filter((s: any) => s.type === "ASSERT_STATE");
+    assert.ok(asserts.length > 0);
+    for (const step of asserts) {
+      const target = step.expectedTargetState;
+      assert.ok(Array.isArray(target.headings) && target.headings.length <= 3);
+      assert.ok(Array.isArray(target.elements) && target.elements.length <= 3);
+      for (const heading of target.headings) assert.doesNotMatch(heading, /^#/, "level markers are removed");
+      for (const element of target.elements) assert.ok(element.role && element.name);
+    }
+    assert.ok(asserts.some((s: any) => s.expectedTargetState.headings.length + s.expectedTargetState.elements.length > 0));
+  });
+
   it("handles unsupported requirements without product claims", async () => {
     const response = await plan("clinic", "Does your product support automated inventory forecasting?");
     assert.equal(response.status, 201, response.text);

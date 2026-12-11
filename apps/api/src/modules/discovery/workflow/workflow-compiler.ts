@@ -478,11 +478,39 @@ class Compiler {
 
   private stateRef(nodeId: string): StepStateRef {
     const node = this.graph.nodes.find((n) => n.id === nodeId);
+    const headings = Array.isArray(node?.properties.headings) ? node.properties.headings : [];
     return {
       nodeId,
       path: typeof node?.properties.path === "string" ? node.properties.path : "",
-      title: node?.label ?? ""
+      title: node?.label ?? "",
+      headings: headings.map((h) => h.replace(/^#+\s*/, "").trim()).filter(Boolean).slice(0, 3),
+      elements: this.observedElements(nodeId)
     };
+  }
+
+  private elementRoles: Map<string, { role: string; name: string }> | null = null;
+
+  /** Elements recorded in a state (OBSERVED_ON edges) that have a role locator: what should be visible there. */
+  private observedElements(stateNodeId: string): { role: string; name: string }[] {
+    if (!this.elementRoles) {
+      this.elementRoles = new Map();
+      const elements = [
+        ...this.graph.capabilities.flatMap((c) => c.targetElements),
+        ...this.graph.capabilities.flatMap((c) => c.navigation.candidates.flatMap((p) => p.steps.flatMap((s) => (s.element ? [s.element] : []))))
+      ];
+      for (const element of elements) {
+        const role = element.locators.find((l) => l.strategy === "role" && l.role && l.value);
+        if (role && !this.elementRoles.has(element.nodeId)) this.elementRoles.set(element.nodeId, { role: role.role!, name: role.value });
+      }
+    }
+    const found: { role: string; name: string }[] = [];
+    for (const edge of this.graph.edges) {
+      if (edge.type !== "OBSERVED_ON" || edge.target !== stateNodeId) continue;
+      const element = this.elementRoles.get(edge.source);
+      if (element && !found.some((f) => f.role === element.role && f.name === element.name)) found.push(element);
+      if (found.length === 3) break;
+    }
+    return found;
   }
 
   private stateEvidence(nodeId: string): string[] {

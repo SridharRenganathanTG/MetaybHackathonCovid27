@@ -30,6 +30,13 @@ export interface DiscoveryModule {
   aiClient: AiClient | null;
   browserManager: BrowserManager;
   egressProxy: EgressProxy;
+  /**
+   * Same network policy, on a fixed loopback port, for the conversation agent's browser (Phase 6).
+   * Null when AGENT_EGRESS_PROXY_PORT is 0. Started by start().
+   */
+  agentEgressProxy: EgressProxy | null;
+  /** Starts long-lived listeners (the agent egress proxy); resolves to its URL, or null. */
+  start(): Promise<string | null>;
   /** Closes all browser contexts, the browser process and the egress proxy. */
   shutdown(): Promise<void>;
 }
@@ -94,6 +101,8 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     unavailableReason
   });
   const prepareService = new PrepareService({ exploration: explorationService, analysis: analysisService, graphs: graphService });
+  const agentEgressProxy =
+    config.agentEgressProxyPort > 0 ? new EgressProxy({ policy: config.policy, resolver, listenPort: config.agentEgressProxyPort }) : null;
 
   if (process.env.NODE_ENV !== "test") {
     if (config.access.apiKeys.length === 0) {
@@ -133,7 +142,10 @@ export function createDiscoveryModule(config: DiscoveryConfig, options: Discover
     aiClient,
     browserManager,
     egressProxy,
+    agentEgressProxy,
+    start: async () => (agentEgressProxy ? agentEgressProxy.start() : null),
     shutdown: async () => {
+      await agentEgressProxy?.stop();
       sessionStore.clear();
       graphRepository.clear();
       workflowRepository.clear();

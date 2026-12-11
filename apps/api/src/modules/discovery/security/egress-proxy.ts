@@ -56,6 +56,8 @@ export interface EgressProxyOptions {
   resolver: HostResolver;
   connectTimeoutMs?: number;
   idleTimeoutMs?: number;
+  /** Loopback port to listen on; 0 (default) picks a free port. */
+  listenPort?: number;
 }
 
 const HOP_BY_HOP_HEADERS = new Set([
@@ -137,7 +139,7 @@ export class EgressProxy {
         this.starting = null;
         reject(error);
       });
-      server.listen(0, "127.0.0.1", () => {
+      server.listen(this.options.listenPort ?? 0, "127.0.0.1", () => {
         const address = server.address() as net.AddressInfo;
         this.server = server;
         resolve(`http://127.0.0.1:${address.port}`);
