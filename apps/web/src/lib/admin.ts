@@ -1,10 +1,13 @@
-// Admin pages: fetch the API with the admin token from the mm_admin cookie. Server only.
+// Admin pages: read admin data when the mm_admin cookie holds a valid admin token. Server only.
 import { cookies } from "next/headers";
+import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { z } from "zod";
+import { ADMIN_COOKIE } from "@/lib/server/admin-request";
+import { verifyJwt } from "@/lib/server/auth";
+import { adminRead } from "@/lib/server/data";
 
-export const API_URL = process.env.API_URL ?? "http://localhost:4000";
-export const ADMIN_COOKIE = "mm_admin";
+export { ADMIN_COOKIE };
 
 const text = z.string().nullish();
 const time = z.string().nullish(); // ISO timestamps, shown as they come
@@ -63,25 +66,18 @@ export const DemoDetail = z.object({
   messages: z.array(Message),
 });
 
-const Envelope = z.object({ success: z.literal(true), data: z.unknown() });
-
 /**
- * GET an admin API path and validate `data` with the schema. null = not logged in (no cookie, or the
- * token expired and the API answered 401). A 404 shows the not-found page; other failures throw.
+ * Read an admin path (see adminRead) and validate it with the schema. null = not logged in (no cookie, or the
+ * token expired). A missing demo shows the not-found page.
  */
 export async function adminFetch<T extends z.ZodType>(path: string, schema: T): Promise<z.infer<T> | null> {
   const token = (await cookies()).get(ADMIN_COOKIE)?.value;
-  if (!token) return null;
-  const res = await fetch(`${API_URL}/api/v1/admin${path}`, {
-    headers: { authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
-  if (res.status === 401) return null;
-  if (res.status === 404) notFound();
-  const body = Envelope.safeParse(await res.json().catch(() => null));
-  const data = schema.safeParse(body.data?.data);
-  if (!res.ok || !data.success) throw new Error(`API ${path} failed (${res.status})`);
-  return data.data;
+  await io(); // the expiry check reads the clock: request time, not prerender
+  if (!verifyJwt(token)) return null;
+  const raw = await adminRead(path);
+  if (raw == null) notFound();
+  // Through JSON, so dates become ISO strings exactly as the /api/v1/admin routes send them.
+  return schema.parse(JSON.parse(JSON.stringify(raw)));
 }
 
 /** Times as the rest of the app shows them: India time. */

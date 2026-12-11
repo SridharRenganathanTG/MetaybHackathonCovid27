@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import type { DemoMessage } from "./db/schema.js";
+import type { DemoMessage } from "./db/schema";
 
 // The pitch's "Demo analytics": what the prospect asked, where they seemed confused, when a person had to step in.
 

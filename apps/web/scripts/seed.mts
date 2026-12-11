@@ -1,9 +1,10 @@
-// Sample data for the admin dashboards: npm run db:seed --workspace=apps/api  (add -- --clear to only remove it).
+// Sample data for the admin dashboards: npm run db:seed --workspace=apps/web  (add -- --clear to only remove it).
 // Every row it writes has an id starting with "seed-", and reruns replace them, so real data is never touched.
 import { existsSync } from "node:fs";
 
 for (const f of ["../.env", ".env"]) if (existsSync(f)) process.loadEnvFile(f);
-const [{ db }, { demos, bookings, demoMessages }, { like }] = await Promise.all([import("./db/index.js"), import("./db/schema.js"), import("drizzle-orm")]);
+const [{ db: getDb }, { demos, bookings, demoMessages }, { like }] = await Promise.all([import("../src/lib/server/db/index"), import("../src/lib/server/db/schema"), import("drizzle-orm")]);
+const db = getDb();
 
 await db.delete(demoMessages).where(like(demoMessages.demoId, "seed-%"));
 await db.delete(bookings).where(like(bookings.id, "seed-%"));
@@ -16,7 +17,7 @@ if (process.argv.includes("--clear")) {
 // Deterministic, so every seed looks the same.
 let s = 27;
 const rand = () => ((s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
-const pick = <T>(a: readonly T[]) => a[Math.floor(rand() * a.length)];
+const pick = <T,>(a: readonly T[]) => a[Math.floor(rand() * a.length)];
 
 const clients = [
   ["Ananya Rao", "Lumen Retail", "lumenretail"],

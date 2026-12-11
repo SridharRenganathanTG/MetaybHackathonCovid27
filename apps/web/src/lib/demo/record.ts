@@ -1,4 +1,4 @@
-// Records each demo in the API (through the /api/v1 rewrite in next.config.ts). Fire-and-forget: a down API never breaks a call.
+// Records each demo through this app's /api/v1/demos routes. Fire-and-forget: a database problem never breaks a call.
 import type { Speaker } from "./types";
 
 const send = (method: string, url: string, body: unknown) =>
