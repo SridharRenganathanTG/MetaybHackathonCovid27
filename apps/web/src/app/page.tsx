@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { HeroBackdrop } from "@/components/brand/hero-backdrop";
 import { Logo, LogoMark } from "@/components/brand/logo";
+import { StartDemoButton } from "@/components/landing/start-demo-dialog";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -36,9 +37,7 @@ export default function Home() {
             <a href="#how" className="hidden rounded-lg px-3 py-2 text-sm text-muted hover:text-fg sm:block">
               How it works
             </a>
-            <ButtonLink href="/demo/new" size="sm">
-              Start a demo
-            </ButtonLink>
+            <StartDemoButton size="sm">Start a demo</StartDemoButton>
           </nav>
         </div>
       </header>
@@ -81,11 +80,9 @@ export default function Home() {
               </p>
 
               <div className="mm-rise mt-7 flex flex-col gap-3 sm:flex-row [animation-delay:0.95s]">
-                <ButtonLink href="/demo/new" size="lg">
-                  Start a demo
-                </ButtonLink>
-                <ButtonLink href="#how" variant="secondary" size="lg">
-                  See how it works
+                <StartDemoButton size="lg">Start a demo</StartDemoButton>
+                <ButtonLink href="/demo/schedule" variant="secondary" size="lg">
+                  Schedule for later
                 </ButtonLink>
               </div>
             </div>
@@ -133,12 +130,12 @@ function DemoPreview() {
   const chat = [
     { who: "MetaMate AI", text: "Here's the Products page. Low stock is flagged store by store.", tone: "agent" },
     { who: "You", text: "What would enterprise pricing be for 200 stores?", tone: "you" },
-    { who: "", text: "Bringing in Sales · Anish joined", tone: "event" },
-    { who: "Anish", text: "For 200 stores we'd look at Enterprise. Let me walk you through it.", tone: "human" },
+    { who: "", text: "Bringing in Sales · Vinayaka joined", tone: "event" },
+    { who: "Vinayaka", text: "For 200 stores we'd look at Enterprise. Let me walk you through it.", tone: "human" },
   ];
 
   // A miniature of the live call page. It loops: the shared screen loads (skeleton shimmer), the product appears,
-  // the conversation fills in and Anish from Sales joins.
+  // the conversation fills in and Vinayaka from Sales joins.
   return (
     <div className="relative mt-4 w-full max-w-5xl text-left select-none" aria-hidden="true">
       <div className="absolute -inset-x-10 -top-10 -bottom-6 rounded-[40px] bg-[radial-gradient(50%_60%_at_20%_30%,rgb(30_196_242/0.22),transparent_70%),radial-gradient(50%_60%_at_85%_40%,rgb(166_62_224/0.2),transparent_70%)] blur-2xl" />
@@ -300,11 +297,11 @@ function DemoPreview() {
                   YOU
                 </span>
               </MiniTile>
-              <MiniTile name="Anish" sub="Sales">
+              <MiniTile name="Vinayaka" sub="Sales">
                 <span className="relative size-8">
                   <span className="absolute inset-0 animate-[mm-skel-out_12s_ease-in-out_infinite] rounded-full border-2 border-human/25 border-t-human" />
                   <span className="absolute inset-0 flex animate-[mm-line_12s_ease-in-out_infinite_both] items-center justify-center rounded-full bg-human text-[8px] font-semibold text-white [animation-delay:3.2s]">
-                    PR
+                    VI
                   </span>
                 </span>
               </MiniTile>
@@ -368,9 +365,7 @@ function Footer() {
           <h2 className="text-2xl font-semibold tracking-tight">See MetaMate run a demo for you</h2>
           <p className="mt-1 text-muted">It takes one click and opens full screen. Ask it anything.</p>
         </div>
-        <ButtonLink href="/demo/new" size="lg">
-          Start a demo
-        </ButtonLink>
+        <StartDemoButton size="lg">Start a demo</StartDemoButton>
       </div>
 
       <div className="mx-auto grid max-w-6xl gap-10 border-t border-line px-6 py-10 sm:grid-cols-[1.6fr_1fr_1.4fr]">

@@ -84,6 +84,8 @@ export function CallReportView({ sessionId }: { sessionId: string }) {
         </Badge>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">{report.product} live demo</h1>
         <p className="mt-1 text-muted">
+          {report.prospect?.name &&
+            `${report.prospect.name}${report.prospect.company ? `, ${report.prospect.company}` : ""} · ${report.prospect.email} · `}
           {date} · {r.minutes} min{report.url ? ` · ${report.url}` : ""}
         </p>
       </div>

@@ -21,6 +21,8 @@ const bodySchema = z.object({
   seen: z.array(z.string().max(80)).max(20).optional(),
   product: z.string().max(80).optional(),
   callStartedAt: z.number().optional(),
+  prospectName: z.string().max(60).optional(),
+  company: z.string().max(80).optional(),
 });
 
 /** The brief for the expert's invite page. */
