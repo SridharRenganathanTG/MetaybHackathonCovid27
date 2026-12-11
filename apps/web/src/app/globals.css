@@ -282,3 +282,9 @@
     opacity: 0;
   }
 }
+
+/* Start-demo popup backdrop */
+.mm-dialog::backdrop {
+  background: rgb(20 20 60 / 0.35);
+  backdrop-filter: blur(4px);
+}

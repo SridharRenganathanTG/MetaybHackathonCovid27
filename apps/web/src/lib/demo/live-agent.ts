@@ -391,16 +391,29 @@ export class LiveDemoAgent implements DemoAgent {
 
       const isScreen = (source: string, kind: string) =>
         source === Track.Source.ScreenShare && kind === Track.Kind.Video;
-      const show = (track: { mediaStreamTrack: MediaStreamTrack }) => {
-        this.lkVideo = true;
-        this.emit({
-          type: "screen.video",
-          stream: new MediaStream([track.mediaStreamTrack]),
-        });
+      // Screens shared into the room, by participant. A teammate's shared screen takes over the stage;
+      // when they stop, MetaMate's browser comes back.
+      const screens = new Map<string, { track: MediaStreamTrack; by?: string }>();
+      const refresh = () => {
+        const all = [...screens.values()];
+        const pick = all.find((x) => x.by) ?? all[0];
+        this.lkVideo = !!pick;
+        this.emit({ type: "screen.video", stream: pick ? new MediaStream([pick.track]) : null, by: pick?.by });
       };
-      const hide = () => {
-        this.lkVideo = false;
-        this.emit({ type: "screen.video", stream: null });
+      const show = (
+        track: { mediaStreamTrack: MediaStreamTrack },
+        participant: { identity: string; name?: string },
+      ) => {
+        screens.set(participant.identity, {
+          track: track.mediaStreamTrack,
+          by: isExpert(participant) ? participant.name || participant.identity : undefined,
+        });
+        refresh();
+      };
+      const hide = (participant?: { identity: string }) => {
+        if (participant) screens.delete(participant.identity);
+        else screens.clear();
+        refresh();
       };
 
       // An expert is a participant whose LiveKit identity /api/token minted for a valid escalation key
@@ -409,7 +422,7 @@ export class LiveDemoAgent implements DemoAgent {
       const isExpert = (p: { identity: string }) => p.identity.startsWith("expert:");
 
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
-        if (isScreen(publication.source, track.kind)) return show(track);
+        if (isScreen(publication.source, track.kind)) return show(track, participant);
         if (!isExpert(participant)) return;
         if (track.kind === Track.Kind.Video && publication.source === Track.Source.Camera) {
           this.emit({
@@ -425,7 +438,7 @@ export class LiveDemoAgent implements DemoAgent {
         }
       });
       room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
-        if (isScreen(publication.source, track.kind)) return hide();
+        if (isScreen(publication.source, track.kind)) return hide(participant);
         if (!isExpert(participant)) return;
         if (track.kind === Track.Kind.Video) this.emit({ type: "human.video", stream: null });
         else track.detach().forEach((el) => el.remove());
@@ -448,7 +461,7 @@ export class LiveDemoAgent implements DemoAgent {
       // MetaMate joined before us, so its screen share may already be there.
       for (const participant of room.remoteParticipants.values()) {
         for (const pub of participant.trackPublications.values()) {
-          if (pub.track && isScreen(pub.source, pub.track.kind)) show(pub.track);
+          if (pub.track && isScreen(pub.source, pub.track.kind)) show(pub.track, participant);
         }
       }
     } catch (err) {

@@ -27,21 +27,24 @@ export type BriefInput = {
   seen?: string[];
   product?: string;
   callStartedAt?: number;
+  /** From the "Start a demo" form, when filled in. */
+  prospectName?: string;
+  company?: string;
 };
 
 /** Default first names, so the expert's name field is pre-filled for the demo. */
 const defaultName: Record<Department, string> = {
-  sales: "Anish",
-  product: "Karthik",
-  operations: "Divya",
-  business_analyst: "Rahul",
+  sales: "Vinayaka",
+  product: "Sridhar",
+  operations: "Alagar",
+  business_analyst: "Sridhar",
 };
 
 export function toBrief(sessionId: string, input: BriefInput): HandoffBrief {
   return {
     sessionId,
     member: { name: defaultName[input.department], department: input.department },
-    prospect: { name: "the prospect", company: "", role: "" },
+    prospect: { name: input.prospectName || "the prospect", company: input.company ?? "", role: "" },
     question: input.question,
     reason: input.reason || `This needs someone from ${departmentLabel[input.department]}.`,
     seen: input.seen ?? [],
@@ -57,7 +60,7 @@ export function toBrief(sessionId: string, input: BriefInput): HandoffBrief {
 export function getMockBrief(sessionId: string): HandoffBrief {
   return {
     sessionId,
-    member: { name: "Anish", department: "sales" },
+    member: { name: "Vinayaka", department: "sales" },
     prospect: {
       name: "Arun Kumar",
       company: "Kaveri Retail",

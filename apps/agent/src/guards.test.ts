@@ -78,6 +78,9 @@ test('refOf: bare refs pass through, echoed snapshot syntax is reduced', () => {
 	for (const t of ['f1e8', '[ref=f1e8]', 'Save [ref=f1e8]']) assert.equal(refOf(t), 'f1e8');
 	assert.ok(REF.test('e8') && REF.test('f1e8'));
 	assert.ok(!REF.test('8') && !REF.test('e 8') && !REF.test('button "Save"'));
+	for (const t of ['f4e28', '[ref=f4e28]', 'Password [ref=f4e28]']) assert.equal(refOf(t), 'f4e28');
+	assert.equal(snapshotLine('- textbox "Password" [ref=f4e28]', 'f4e28'), '- textbox "Password" [ref=f4e28]');
+	assert.equal(speakable('The password field (ref f4e28) and Log In button [ref=e36] are ready.'), 'The password field and Log In button are ready.');
 });
 
 test('isYes: go-aheads count, refusals and hedges do not', () => {

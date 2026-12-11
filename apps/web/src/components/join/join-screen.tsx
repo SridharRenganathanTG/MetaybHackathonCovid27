@@ -102,8 +102,10 @@ export function JoinScreen({ sessionId }: { sessionId: string }) {
         </h1>
         <p className="mt-2 text-muted">
           MetaMate is showing {brief.product ?? "the product"} to{" "}
-          {brief.real ? "a prospect" : `${brief.prospect.name} from ${brief.prospect.company}`}. This question needs a
-          person.
+          {brief.real && brief.prospect.name === "the prospect"
+            ? "a prospect"
+            : `${brief.prospect.name}${brief.prospect.company ? ` from ${brief.prospect.company}` : ""}`}
+          . This question needs a person.
         </p>
       </div>
 

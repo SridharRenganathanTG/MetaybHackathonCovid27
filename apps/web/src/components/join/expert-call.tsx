@@ -31,6 +31,7 @@ export function ExpertCall({
   const [selfCam, setSelfCam] = useState<MediaStream | null>(null);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
+  const [sharing, setSharing] = useState(false);
   const roomRef = useRef<Room | null>(null);
   const screenRef = useRef<HTMLVideoElement>(null);
 
@@ -68,6 +69,10 @@ export function ExpertCall({
 
         room = new Room({ adaptiveStream: true, dynacast: true });
         roomRef.current = room;
+        // Stopped from the browser's own "Stop sharing" bar
+        room.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+          if (pub.source === Track.Source.ScreenShare) setSharing(false);
+        });
         const isProspect = (p: { name?: string; identity: string }) => /^Prospect$/i.test(p.name ?? p.identity);
 
         room.on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
@@ -133,6 +138,17 @@ export function ExpertCall({
     await roomRef.current?.localParticipant.setMicrophoneEnabled(next).catch(() => setMicOn(!next));
   }
 
+  /** Share this teammate's own screen: it replaces MetaMate's browser on the prospect's stage until stopped. */
+  async function toggleShare() {
+    const next = !sharing;
+    try {
+      await roomRef.current?.localParticipant.setScreenShareEnabled(next, { audio: false });
+      setSharing(next);
+    } catch {
+      setSharing(false); // cancelled the browser's picker, or not allowed
+    }
+  }
+
   async function toggleCam() {
     const next = !camOn;
     try {
@@ -187,7 +203,7 @@ export function ExpertCall({
             <p className="text-sm text-muted">MetaMate&apos;s screen will show here</p>
           )}
           <span className="absolute top-3 left-3 rounded-full bg-black/55 px-2 py-0.5 text-xs text-white">
-            Product demo by MetaMate
+            {sharing ? "The prospect now sees your screen" : "Product demo by MetaMate"}
           </span>
         </div>
 
@@ -214,6 +230,32 @@ export function ExpertCall({
             <RoundButton on={camOn} onClick={() => void toggleCam()} title={camOn ? "Camera off" : "Camera on"}>
               <CameraIcon off={!camOn} className="size-5" />
             </RoundButton>
+            <button
+              type="button"
+              onClick={() => void toggleShare()}
+              disabled={state !== "live"}
+              title={sharing ? "Stop sharing your screen" : "Share your screen with the prospect"}
+              className={
+                sharing
+                  ? "flex h-12 cursor-pointer items-center gap-2 rounded-full bg-human px-4 text-sm font-medium text-white shadow-panel"
+                  : "flex h-12 cursor-pointer items-center gap-2 rounded-full border border-line bg-canvas px-4 text-sm font-medium text-fg shadow-panel hover:bg-surface-2 disabled:opacity-40"
+              }
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="size-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="12" rx="2" />
+                <path d="M8 20h8M12 16v4M12 13V7M9 10l3-3 3 3" />
+              </svg>
+              {sharing ? "Stop sharing" : "Share screen"}
+            </button>
             <button
               type="button"
               onClick={leave}

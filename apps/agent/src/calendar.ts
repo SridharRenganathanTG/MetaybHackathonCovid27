@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { errInfo, log } from './log.ts';
 
 const CLI = join(dirname(createRequire(import.meta.url).resolve('@cocal/google-calendar-mcp/package.json')), 'build', 'index.js');
 // The agent only reads free/busy and creates events: no listing, editing or deleting someone's calendar.
@@ -24,24 +25,54 @@ export const PUBLIC_WEB_URL = (process.env.PUBLIC_WEB_URL || process.env.WEB_URL
 
 let client: Promise<Client> | undefined;
 
+/** What booking and team invites can use right now. No secrets: safe for logs and /health. */
+export const bookingConfig = () => ({
+	calendar: calendarEnabled,
+	email: !!(process.env.SMTP_USER && process.env.SMTP_PASS),
+	smtpUser: process.env.SMTP_USER || undefined,
+	teamInvites: TEAM_EMAILS.length,
+	calendarId: CALENDAR_ID,
+	availabilityCalendarId: AVAILABILITY_CALENDAR_ID,
+	timeZone: TIME_ZONE,
+	publicWebUrl: PUBLIC_WEB_URL,
+});
+
 /** Connects on first use; a crashed server is restarted on the next call. */
 function connect() {
 	client ??= (async () => {
+		const t = Date.now();
+		log('calendar', 'calendar.connect', { tools: ENABLED, tokenPath: process.env.GOOGLE_CALENDAR_MCP_TOKEN_PATH || 'default' });
 		const c = new Client({ name: 'metamate', version: '0.1.0' });
 		// The SDK passes only a safe subset of env vars to the child; hand over the calendar ones explicitly.
 		const env: Record<string, string> = { ...getDefaultEnvironment() };
 		for (const k of ['GOOGLE_OAUTH_CREDENTIALS', 'GOOGLE_CALENDAR_MCP_TOKEN_PATH']) if (process.env[k]) env[k] = process.env[k]!;
 		await c.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, 'start', '--enable-tools', ENABLED], env, stderr: 'inherit' }));
-		c.onclose = () => { client = undefined; };
+		c.onclose = () => {
+			log('calendar', 'calendar.closed');
+			client = undefined;
+		};
+		log('calendar', 'calendar.connected', { ms: Date.now() - t });
 		return c;
-	})().catch((e) => { client = undefined; throw e; });
+	})().catch((e) => {
+		log('calendar', 'calendar.connect_failed', errInfo(e));
+		client = undefined;
+		throw e;
+	});
 	return client;
 }
 
 async function call(name: string, args: Record<string, unknown>) {
-	const res = await (await connect()).callTool({ name, arguments: args });
-	const text = (res.content as { type: string; text?: string }[]).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
-	return { ok: !res.isError, text };
+	const t = Date.now();
+	log('calendar', 'calendar.call', { tool: name, args });
+	try {
+		const res = await (await connect()).callTool({ name, arguments: args });
+		const text = (res.content as { type: string; text?: string }[]).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+		log('calendar', res.isError ? 'calendar.call_failed' : 'calendar.call_ok', { tool: name, ms: Date.now() - t, result: text.slice(0, 1000) }, { fullResult: text });
+		return { ok: !res.isError, text };
+	} catch (e) {
+		log('calendar', 'calendar.call_failed', { tool: name, ms: Date.now() - t, ...errInfo(e) });
+		throw e;
+	}
 }
 
 /** Busy slots on the availability calendar between two ISO times. */

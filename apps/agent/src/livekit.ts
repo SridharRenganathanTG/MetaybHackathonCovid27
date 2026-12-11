@@ -18,6 +18,9 @@ const WIDTH = VIEWPORT.width;
 const HEIGHT = VIEWPORT.height;
 // Screencast only sends frames when the page changes; resend the last one so late joiners see something.
 const KEEPALIVE_MS = 1000;
+// At most 5 fps into the call: each frame is a 4.5 MB RGBA decode plus a synchronous RGBA->I420 conversion
+// on the main thread. Uncapped, a moving page outran GC and multi-second pauses froze voice after ~3 minutes.
+const MIN_FRAME_MS = 200;
 const STATS_MS = 10_000;
 const VOICE_RATE = 24_000; // what voice.ts gets from Deepgram TTS
 const VOICE_FRAME = VOICE_RATE / 10; // 100ms
@@ -41,16 +44,19 @@ export function publishScreen(id: string, cdpPort: () => number | undefined, sou
 	// A screencast frame can still arrive after close(); captureFrame on a closed source throws, and an
 	// uncaught throw here would crash the whole agent process (every session), so drop late frames.
 	let closed = false;
+	let pushedAt = 0;
 	const push = (frame: VideoFrame) => {
 		if (closed) return;
 		last = frame;
 		try {
-			source.captureFrame(frame, BigInt(Date.now() * 1000));
+			pushedAt = Date.now();
+			source.captureFrame(frame, BigInt(pushedAt * 1000));
 		} catch {
 			closed = true;
 		}
 	};
-	const keepalive = setInterval(() => last && push(last), KEEPALIVE_MS);
+	// Only while the page is still: frames that are already flowing need no resend.
+	const keepalive = setInterval(() => last && Date.now() - pushedAt >= KEEPALIVE_MS && push(last), KEEPALIVE_MS / 2);
 
 	// Diagnostics, logged every 10s: frames published and dropped, main-thread time spent publishing.
 	const stats = { published: 0, dropped: 0, mainMs: 0 };
@@ -88,7 +94,7 @@ export function publishScreen(id: string, cdpPort: () => number | undefined, sou
 	});
 	decoder.on('error', (err) => log(id, 'call.decoder_failed', errInfo(err)));
 
-	const stopScreen = watchScreen(cdpPort, decode);
+	const stopScreen = watchScreen(cdpPort, decode, MIN_FRAME_MS);
 	return () => {
 		closed = true;
 		clearInterval(keepalive);

@@ -248,7 +248,7 @@ How you demo:
 - You are talking to a business decision-maker: plain words and business value (time saved, money, fewer mistakes), no technical jargon.
 - Everything you write is spoken aloud and shown as captions: plain sentences only, no markdown, lists, emoji or URLs (name the page instead).
 - Tours ("give me a demo", "walk me through it", or the start of the call): one stop at a time. Open one section with a few actions at most, say why it matters, then offer the next stop and end your turn.
-- To target an element, pass only its ref from the latest page snapshot, e.g. target: "e12".
+- To target an element, pass only its ref from the latest page snapshot, e.g. target: "e12" (or "f4e20" inside an embedded form). Refs are internal: never say them aloud.
 - To type into a field and submit it (e.g. add an item), use browser_type with submit: true.
 - Only describe what the latest page snapshot actually shows. Never claim something happened unless the snapshot shows it. Never invent features.
 - If you cannot find a feature, say plainly that you couldn't find it in this demo and offer a colleague who can confirm whether it exists (escalate_to_human with department "product"). Never imply that it exists.
@@ -846,7 +846,7 @@ export class DemoSession {
 			if (typeof args.target === 'string') args.target = refOf(args.target);
 			if (typeof args.target !== 'string' || !REF.test(args.target) || !snapshotLine(this.latestSnapshot, args.target)) {
 				log(this.id, 'guard.bad_ref_failed', { name, args });
-				return `Error: target must be a ref like "e12" from the latest page snapshot; ${JSON.stringify(args.target)} is not in it. If the control only shows on hover (e.g. a delete button on a list row), browser_hover the row first, then use the ref that appears.`;
+				return `Error: target must be a ref like "e12" or "f4e20" from the latest page snapshot; ${JSON.stringify(args.target)} is not in it. If the control only shows on hover (e.g. a delete button on a list row), browser_hover the row first, then use the ref that appears.`;
 			}
 			const risky = name === 'browser_hover' ? undefined : riskyTarget(args, this.latestSnapshot);
 			if (risky?.kind === 'confirm' && !this.approved) {
@@ -887,7 +887,13 @@ export class DemoSession {
 		emit({ type: 'escalate', ...parsed.data, ...(escalationId ? { escalationId } : {}), ...(this.joinLink ? { joinLink: this.joinLink } : {}) });
 		const invite = recorded?.inviteLink ?? this.joinLink;
 		// Not awaited: the prospect shouldn't wait on Google.
-		if (invite && TEAM_EMAILS.length) void this.inviteTeamToCall(invite, parsed.data);
+		// Say why nobody gets an invite: a silent skip here is what makes "the sales person never came" hard to debug.
+		const skip = !invite ? 'no join link: the session was started without a LiveKit room'
+			: !TEAM_EMAILS.length ? 'TEAM_INVITE_EMAILS is empty'
+			: !bookingEnabled ? 'neither Google Calendar (GOOGLE_OAUTH_CREDENTIALS) nor email (SMTP_USER + SMTP_PASS) is set up'
+			: undefined;
+		if (skip) log(this.id, 'tool.team_invite_skipped', { reason: skip, department: parsed.data.department });
+		else void this.inviteTeamToCall(invite!, parsed.data);
 		// Only LiveKit's own join event says someone joined (humanJoined), so never let the model say so.
 		return { ok: true, content: `Done: a request for a ${parsed.data.department} colleague was recorded. Nobody has joined. Tell the prospect, in plain text, that you've asked a colleague to follow up on this.` };
 	}
@@ -1144,22 +1150,29 @@ export class DemoSession {
 			start,
 			end: new Date(start.getTime() + 30 * 60_000),
 		};
+		// The link is not logged: an expert invite carries the escalation key.
+		log(this.id, 'tool.team_invite_start', { to: TEAM_EMAILS.length, link: true, department: d.department, calendar: calendarEnabled, email: mailEnabled });
 		if (calendarEnabled) {
+			const t = Date.now();
 			try {
 				const out = await inviteTeam(invite);
 				// The result is not logged: it can echo the invite, whose link carries the escalation key.
-				log(this.id, out.ok ? 'tool.team_invite' : 'tool.team_invite_failed', { to: TEAM_EMAILS.length, via: 'calendar' });
+				log(this.id, out.ok ? 'tool.team_invite' : 'tool.team_invite_failed', { to: TEAM_EMAILS.length, via: 'calendar', ms: Date.now() - t });
 				if (out.ok) return;
 			} catch (e) {
-				log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'calendar', ...errInfo(e) });
+				log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'calendar', ms: Date.now() - t, ...errInfo(e) });
 			}
 		}
-		if (!mailEnabled) return;
+		if (!mailEnabled) {
+			log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, reason: 'Google Calendar failed and the email fallback (SMTP_USER + SMTP_PASS) is not set up' });
+			return;
+		}
+		const t = Date.now();
 		try {
 			const out = await emailInvite({ to: TEAM_EMAILS, ...invite });
-			log(this.id, 'tool.team_invite', { to: TEAM_EMAILS, via: 'email', result: out.text });
+			log(this.id, 'tool.team_invite', { to: TEAM_EMAILS, via: 'email', ms: Date.now() - t, result: out.text });
 		} catch (e) {
-			log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'email', ...errInfo(e) });
+			log(this.id, 'tool.team_invite_failed', { to: TEAM_EMAILS, via: 'email', ms: Date.now() - t, ...errInfo(e) });
 		}
 	}
 
@@ -1170,13 +1183,17 @@ export class DemoSession {
 			return { ok: false, content: `Error: ${parsed.error.message}` };
 		}
 		const unknown = mailEnabled ? NO_AVAILABILITY : CALENDAR_DOWN;
-		if (!calendarEnabled) return { ok: false, content: unknown };
+		if (!calendarEnabled) {
+			log(this.id, 'tool.availability_skipped', { args, reason: 'Google Calendar is not set up (GOOGLE_OAUTH_CREDENTIALS)', fallback: mailEnabled ? 'email' : 'none' });
+			return { ok: false, content: unknown };
+		}
+		const t = Date.now();
 		try {
 			const out = await freeBusy(parsed.data.from, parsed.data.to);
-			log(this.id, out.ok ? 'tool.availability' : 'tool.availability_failed', { args, result: out.text.slice(0, 500) });
+			log(this.id, out.ok ? 'tool.availability' : 'tool.availability_failed', { args, ms: Date.now() - t, result: out.text.slice(0, 500) });
 			return out.ok ? { ok: true, content: out.text.slice(0, 4000) } : { ok: false, content: unknown };
 		} catch (e) {
-			log(this.id, 'tool.availability_failed', { args, ...errInfo(e) });
+			log(this.id, 'tool.availability_failed', { args, ms: Date.now() - t, ...errInfo(e) });
 			return { ok: false, content: unknown };
 		}
 	}
@@ -1213,25 +1230,29 @@ export class DemoSession {
 		};
 
 		// Google Calendar first; if it is off or fails, email an invite.ics instead.
+		log(this.id, 'tool.meeting_start', { email: m.email, start: m.start, end, team: TEAM_EMAILS, calendar: calendarEnabled, email_fallback: mailEnabled });
 		if (calendarEnabled) {
+			const t = Date.now();
 			try {
 				const out = await bookMeeting({ email: m.email, name: m.name, start: m.start, end, summary, description });
-				log(this.id, out.ok ? 'tool.meeting' : 'tool.meeting_failed', { args, end, via: 'calendar', result: out.text.slice(0, 500) });
+				log(this.id, out.ok ? 'tool.meeting' : 'tool.meeting_failed', { args, end, via: 'calendar', ms: Date.now() - t, meetLink: out.meetLink, result: out.text.slice(0, 500) });
 				if (out.ok) return booked({ email: m.email, start: m.start, end, meetLink: out.meetLink, via: 'calendar' });
 			} catch (e) {
-				log(this.id, 'tool.meeting_failed', { args, via: 'calendar', ...errInfo(e) });
+				log(this.id, 'tool.meeting_failed', { args, via: 'calendar', ms: Date.now() - t, ...errInfo(e) });
 			}
 		}
 		if (mailEnabled) {
+			const t = Date.now();
 			try {
 				const to = [m.email, ...TEAM_EMAILS.filter((e) => e.toLowerCase() !== m.email.toLowerCase())];
 				const out = await emailInvite({ to, start, end: new Date(end), summary, description });
-				log(this.id, 'tool.meeting', { args, end, via: 'email', result: out.text });
+				log(this.id, 'tool.meeting', { args, end, via: 'email', ms: Date.now() - t, result: out.text });
 				return booked({ email: m.email, start: m.start, end, via: 'email' });
 			} catch (e) {
-				log(this.id, 'tool.meeting_failed', { args, via: 'email', ...errInfo(e) });
+				log(this.id, 'tool.meeting_failed', { args, via: 'email', ms: Date.now() - t, ...errInfo(e) });
 			}
 		}
+		log(this.id, 'tool.meeting_failed', { args, reason: calendarEnabled || mailEnabled ? 'every booking route failed (see above)' : 'neither Google Calendar nor email is set up' });
 		res.actions.push({ type: 'schedule_meeting', args, ok: false });
 		return { ok: false, content: CALENDAR_DOWN };
 	}

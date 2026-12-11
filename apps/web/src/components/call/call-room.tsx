@@ -24,6 +24,7 @@ import { AskInput, Participants, TranscriptFeed } from "./call-layout";
 import { DemoProgress, initialPrep, PrepPanel, ProductCard, type PrepState } from "./demo-progress";
 import { ExpandIcon, PeopleIcon, PhoneDownIcon, SpeakerIcon } from "./icons";
 import { chapters, ProductStage } from "./product-stage";
+import { loadProspect, rememberProspect, type Prospect } from "@/lib/demo/prospect";
 import { saveReport, type CallReport } from "@/lib/demo/report";
 import { TeammateCard } from "./teammate-card";
 
@@ -116,6 +117,16 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const [shown, setShown] = useState<string[]>([]);
   const handoffLog = useRef<CallReport["handoff"]>(undefined);
   const reportSaved = useRef(false);
+  // Set while a teammate shares their own screen (it replaces MetaMate's browser on the stage)
+  const [screenBy, setScreenBy] = useState<string | null>(null);
+  // Who asked for the demo (from the "Start a demo" popup), for the start screen, the brief and the report
+  const [prospect, setProspect] = useState<Prospect | null>(null);
+  const prospectRef = useRef<Prospect | null>(null);
+  useEffect(() => {
+    const p = loadProspect(sessionId);
+    prospectRef.current = p;
+    setProspect(p);
+  }, [sessionId]);
   // Latest call facts for the expert's brief (read inside the event handler)
   const briefFacts = useRef({ shown: [] as string[], startedAt: 0, product: "StockPilot" });
   // Graph mode only
@@ -149,7 +160,14 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       const i = prev.findLastIndex((l) => l.at <= at);
       const before = prev[i];
       // Speech recognition ends a turn at short pauses: glue a person's fragments back into one line.
-      if (before && spokenAt !== undefined && spokenLines.current.has(before.id) && before.speaker === speaker && before.name === name && at - before.at < MERGE_LINE_MS) {
+      if (
+        before &&
+        spokenAt !== undefined &&
+        spokenLines.current.has(before.id) &&
+        before.speaker === speaker &&
+        before.name === name &&
+        at - before.at < MERGE_LINE_MS
+      ) {
         return prev.map((l) => (l === before ? { ...l, text: `${l.text} ${text}` } : l));
       }
       return [...prev.slice(0, i + 1), { id, speaker, name, text, at }, ...prev.slice(i + 1)];
@@ -254,6 +272,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           break;
         case "screen.video":
           setVideo(e.stream);
+          setScreenBy(e.by ?? null);
           if (e.stream) setReady(true);
           break;
         case "prospect.hearing":
@@ -279,6 +298,8 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
               question: e.question,
               reason: e.reason,
               notes: e.briefing,
+              prospectName: prospectRef.current?.name || undefined,
+              company: prospectRef.current?.company || undefined,
               seen: briefFacts.current.shown,
               product: briefFacts.current.product,
               callStartedAt: briefFacts.current.startedAt || undefined,
@@ -426,8 +447,9 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
       lines,
       shown,
       handoff: handoffLog.current,
+      prospect: prospect ?? undefined,
     });
-  }, [ended, sessionId, target, live, startedAt, lines, shown]);
+  }, [ended, sessionId, target, live, startedAt, lines, shown, prospect]);
 
   const send = useCallback(
     (text: string) => {
@@ -599,7 +621,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
   const productName = product?.name ?? target?.name ?? "StockPilot";
 
-  if (!started) return <StartGate onStart={start} micSupported={true} target={target} />;
+  if (!started) return <StartGate onStart={start} micSupported={true} target={target} prospect={prospect} />;
 
   const statusText =
     status === "connecting"
@@ -676,12 +698,18 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
           <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-5">
             <div className="flex min-w-0 items-center gap-2.5">
               <MonitorIcon />
-              <span className="truncate font-semibold">MetaMate shared screen · Live product walkthrough</span>
+              <span className="truncate font-semibold">
+                {screenBy
+                  ? `${screenBy}'s screen · Shared by your specialist`
+                  : "MetaMate shared screen · Live product walkthrough"}
+              </span>
             </div>
             <span className="flex shrink-0 items-center gap-2 rounded-lg border border-brand/25 bg-brand-soft px-2.5 py-1 text-xs">
               <span className={cn("size-2 rounded-full", ended ? "bg-subtle" : "animate-pulse bg-success")} />
               <span className="font-semibold tracking-wide text-brand-light uppercase">Live</span>
-              <span className="max-w-48 truncate text-muted">{actionLabel ?? "MetaMate navigating"}</span>
+              <span className="max-w-48 truncate text-muted">
+                {screenBy ? `${screenBy} presenting` : (actionLabel ?? "MetaMate navigating")}
+              </span>
             </span>
           </div>
 
@@ -786,12 +814,17 @@ function StartGate({
   onStart,
   micSupported,
   target,
+  prospect,
 }: {
   onStart: (withMic: boolean, url?: string, signIn?: SignIn) => void;
   micSupported: boolean;
   target: DemoTarget | null;
+  prospect: Prospect | null;
 }) {
   const [withMic, setWithMic] = useState(true);
+  // Came from the "Start a demo" popup: the product is already chosen, so skip the website field.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(new URLSearchParams(window.location.search).get("ready") === "1"), []);
   const [urlInput, setUrlInput] = useState<string | null>(null); // null = untouched, use the default
   const [error, setError] = useState<string | null>(null);
   // A demo account for products behind a login. Kept in this component's memory only.
@@ -830,12 +863,16 @@ function StartGate({
       </div>
 
       <h1 className="relative mt-8 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-        Your live demo of <span className="text-gradient">{productName}</span>
+        {prospect?.name ? `${prospect.name.split(" ")[0]}, your live demo of ` : "Your live demo of "}
+        <span className="text-gradient">{productName}</span>
+        {ready ? " is ready" : ""}
       </h1>
       <p className="relative mt-4 max-w-xl text-lg text-pretty text-muted">
-        {live
-          ? "Paste any product's website. MetaMate explores it, walks you through it in plain business terms, and answers your questions live."
-          : "MetaMate will walk you through the real product. Ask anything as you go, and bring in a person from the team whenever you want."}
+        {ready
+          ? "MetaMate will walk you through it in plain business terms. Ask anything as you go, and bring in a person from the team whenever you want."
+          : live
+            ? "Paste any product's website. MetaMate explores it, walks you through it in plain business terms, and answers your questions live."
+            : "MetaMate will walk you through the real product. Ask anything as you go, and bring in a person from the team whenever you want."}
       </p>
 
       <form
@@ -845,7 +882,7 @@ function StartGate({
           go();
         }}
       >
-        {live && (
+        {live && !ready && (
           <div className="w-full text-left">
             <label htmlFor="demo-url" className="mb-1.5 block text-sm font-medium text-fg">
               Product website
@@ -973,6 +1010,14 @@ function StartGate({
           />
           {micSupported ? "Talk with my microphone" : "Voice needs Chrome. You can type your questions."}
         </label>
+
+        <a
+          href="/demo/schedule"
+          onClick={() => prospect && rememberProspect({ ...prospect, url: target?.url ?? prospect.url })}
+          className="text-sm font-medium text-brand-light hover:underline"
+        >
+          Not now? Schedule for later →
+        </a>
       </form>
 
       <p className="relative mt-8 text-xs text-subtle">

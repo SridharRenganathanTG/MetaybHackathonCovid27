@@ -99,6 +99,8 @@ export function riskyTarget(args: Record<string, unknown>, snapshot: string): { 
 export function speakable(text: string) {
 	return text
 		.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+		// Element refs ("(ref f4e20)", "[ref=e8]") mean nothing to a listener.
+		.replace(/\s*[([]?\bref[\s=:]*(?:f\d+)?e\d+\b[)\]]?/gi, '')
 		.replace(/https?:\/\/([^\s/)]+)[^\s)]*/g, (_, host: string) => host.replace(/^www\./, ''))
 		.replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+)/gm, '')
 		.replace(/\*\*|__|\*|`/g, '')
