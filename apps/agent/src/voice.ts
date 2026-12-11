@@ -14,19 +14,30 @@
 import WebSocket from 'ws';
 import type { DemoSession, AgentEvent } from './agent.ts';
 import { errInfo, log } from './log.ts';
+import { addressedRequest } from './guards.ts';
 
-const KEY = process.env.DEEPGRAM_API_KEY;
+export const KEY = process.env.DEEPGRAM_API_KEY;
 const VOICE = process.env.TTS_VOICE ?? 'aura-2-thalia-en';
-const FLUX_URL = 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000&eot_threshold=0.7&eot_timeout_ms=3000';
+export const FLUX_URL = 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000&eot_threshold=0.7&eot_timeout_ms=3000&keyterm=MetaMate'; // keyterm: hear the name right
 const TTS_URL = `https://api.deepgram.com/v1/speak?model=${VOICE}&encoding=linear16&sample_rate=24000&container=none`;
 const TTS_BYTES_PER_SEC = 24000 * 2;
 // Barge in only once the prospect has said a couple of words, so a cough or a "mm-hm" doesn't cut the agent off.
 const BARGE_IN_WORDS = 3;
 // Room noise and side chatter arrive as short fragments ("I think", "Saudi"). Ignore one-word turns unless
-// they are a real short answer, and merge turns that end close together into one question.
+// they are a real short answer.
 const SHORT_OK = /^(yes|yeah|yep|no|nope|ok|okay|sure|stop|wait|go|next|thanks|thank you|go ahead|continue|pricing|sales)\b/i;
-const MERGE_MS = 900;
 const TTS_RETRIES = 1;
+// Pacing (see DemoSession.pace): the next action may start this long before the current sentence ends,
+// because the cursor takes about that long to glide to its target.
+const PACE_LEAD_MS = 400;
+// Speech-in safety nets. Flux only ends a turn on silence it hears, so if the mic stops mid-sentence (muted,
+// moved into the call, device lost) the turn would hang: close the stream after this gap; the next audio opens a
+// fresh one. Flux sends an update about every 0.3s, so silence from it this long while audio flows means it stalled.
+const MIC_GAP_MS = 1500;
+const FLUX_STALL_MS = 5000;
+// In a call with other people, MetaMate only answers when addressed ("MetaMate, show them billing").
+// A name said on its own ("MetaMate.") is often its own turn, with the request in the next one.
+const NAME_ONLY_MS = 6000;
 
 export function attachVoice(client: WebSocket, session: DemoSession) {
 	const id = session.id;
@@ -73,6 +84,7 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 					const even = buf.length - (buf.length % 2);
 					carry = even < buf.length ? buf.subarray(even) : undefined;
 					if (!even || client.readyState !== WebSocket.OPEN) continue;
+					session.call?.speak(buf.subarray(0, even)); // the same speech for a colleague in the call
 					client.send(buf.subarray(0, even));
 					sent = true;
 					audioEndsAt = Math.max(audioEndsAt, Date.now()) + (even / TTS_BYTES_PER_SEC) * 1000;
@@ -102,12 +114,21 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 	const stopSpeaking = () => {
 		queue.length = 0;
 		ttsAbort?.abort();
+		session.call?.stopSpeaking();
 		audioEndsAt = 0;
 		send({ type: 'stop_audio' });
 	};
 
-	// ── One agent turn, from a finished spoken or typed message ──
-	const runTurn = async (text: string) => {
+	// Actions wait for the narration before them, so the cursor and the voice stay in step.
+	const speechIdle = async (signal: AbortSignal) => {
+		while (!signal.aborted && (queue.length || speaking || Date.now() < audioEndsAt - PACE_LEAD_MS)) {
+			await new Promise((r) => setTimeout(r, 50));
+		}
+	};
+	session.pace = speechIdle;
+
+	// ── One agent turn, from a finished spoken or typed message; no text = the agent opens the call ──
+	const runTurn = async (text?: string) => {
 		turnStartedAt = Date.now();
 		firstAudioPending = true;
 		const emit = (e: AgentEvent) => {
@@ -115,7 +136,8 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 			if (e.type === 'say') speak(e.text);
 		};
 		try {
-			const response = await session.ask(text, emit);
+			const response = text === undefined ? await session.open(emit) : await session.ask(text, emit);
+			if (!response) return; // already opened (a reconnecting client)
 			// An interrupted turn stays quiet: the next turn owns the floor. Its 'done' still closes its chat bubble.
 			if (response.stopped !== 'interrupted' && response.message && response.message !== response.narration.at(-1)) speak(response.message);
 			send({ type: 'done', response, usage: response.usage, ms: Date.now() - turnStartedAt });
@@ -133,37 +155,42 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 		void session.interrupt('barge-in');
 	};
 
-	// Finished spoken turns are held briefly and merged, so a burst of fragments becomes one question
-	// instead of each one interrupting the last.
-	let heard: string[] = [];
-	let heardTimer: NodeJS.Timeout | undefined;
+	// A finished spoken turn goes straight to the agent: Flux has already decided the prospect stopped talking.
 	const hear = (transcript: string) => {
-		const words = transcript.trim().split(/\s+/).length;
-		if (words < 2 && !SHORT_OK.test(transcript.trim())) return log(id, 'voice.ignored', { transcript, why: 'too short' });
-		heard.push(transcript.trim());
-		clearTimeout(heardTimer);
-		heardTimer = setTimeout(() => {
-			const text = heard.join(' ');
-			heard = [];
-			send({ type: 'user', text });
-			void runTurn(text);
-		}, MERGE_MS);
+		const text = transcript.trim();
+		if (text.split(/\s+/).length < 2 && !SHORT_OK.test(text)) return log(id, 'voice.ignored', { transcript, why: 'too short' });
+		// startedMsAgo: when they began saying it, so the transcript shows it in speaking order
+		send({ type: 'user', text, startedMsAgo: turnSince ? Date.now() - turnSince : 0 });
+		void runTurn(text);
 	};
 
 	// ── Speech in: Deepgram Flux, opened on the first mic frame, reopened if it drops ──
 	let flux: WebSocket | undefined;
 	let pending: Buffer[] = [];
 	let bargedThisTurn = false;
+	let fluxHeardAt = 0; // last message from Flux
+	let micGap: NodeJS.Timeout | undefined;
+	const endFlux = (why: string) => {
+		const ws = flux;
+		if (!ws) return;
+		flux = undefined; // the next mic frame opens a fresh stream
+		log(id, 'voice.stt_reset', { why });
+		if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'CloseStream' })); // flushes the last turn
+		setTimeout(() => ws.terminate(), 3000);
+	};
+	let turnSince = 0;
 
 	const openFlux = () => {
 		const ws = new WebSocket(FLUX_URL, { headers: { Authorization: `Token ${KEY}` } });
 		flux = ws;
 		ws.on('open', () => {
+			fluxHeardAt = Date.now();
 			log(id, 'voice.stt_open');
 			for (const b of pending) ws.send(b);
 			pending = [];
 		});
 		ws.on('message', (raw) => {
+			fluxHeardAt = Date.now();
 			let m: any;
 			try {
 				m = JSON.parse(raw.toString());
@@ -174,7 +201,10 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 			if (m.type === 'Warning') return log(id, 'voice.stt_warning', { code: m.code, description: m.description });
 			if (m.type !== 'TurnInfo') return;
 			const transcript: string = m.transcript ?? '';
-			if (m.event === 'StartOfTurn') bargedThisTurn = false;
+			if (m.event === 'StartOfTurn') {
+				bargedThisTurn = false;
+				turnSince = Date.now();
+			}
 			if ((m.event === 'Update' || m.event === 'StartOfTurn') && transcript) {
 				send({ type: 'transcript', text: transcript });
 				if (!bargedThisTurn && transcript.trim().split(/\s+/).length >= BARGE_IN_WORDS) {
@@ -205,6 +235,9 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 		if (isBinary) {
 			if (!KEY) return;
 			const buf = data as Buffer;
+			clearTimeout(micGap);
+			micGap = setTimeout(() => endFlux('mic stopped'), MIC_GAP_MS);
+			if (flux?.readyState === WebSocket.OPEN && Date.now() - fluxHeardAt > FLUX_STALL_MS) endFlux('speech-to-text stalled');
 			if (!flux) openFlux();
 			if (flux!.readyState === WebSocket.OPEN) flux!.send(buf);
 			else if (pending.length < 50) pending.push(buf); // ~4s buffered while connecting
@@ -223,9 +256,38 @@ export function attachVoice(client: WebSocket, session: DemoSession) {
 		}
 	});
 
+	// People in the LiveKit call (a colleague, and the prospect once their mic moves into the call): they get the
+	// floor over MetaMate, and MetaMate takes a turn only when one of them addresses it by name.
+	if (session.call) {
+		const lastSaid = new Map<string, { text: string; at: number }>(); // per person in the call
+		session.call.onHeard = (h) => {
+			if (!h.final) {
+				// People in the call get the floor: MetaMate goes quiet but keeps doing what it was asked (on screen).
+				const talking = speaking || Date.now() < audioEndsAt;
+				if (talking && h.text.split(/\s+/).length >= BARGE_IN_WORDS) {
+					log(id, 'voice.yield', { name: h.name });
+					stopSpeaking();
+				}
+				return;
+			}
+			const prev = lastSaid.get(h.identity);
+			const text = prev && Date.now() - prev.at < NAME_ONLY_MS ? `${prev.text} ${h.text}` : h.text;
+			lastSaid.set(h.identity, { text: h.text, at: Date.now() });
+			if (addressedRequest(text) === undefined) return; // not for MetaMate, or just its name so far
+			lastSaid.delete(h.identity); // one request per mention
+			log(id, 'voice.addressed', { name: h.name, text });
+			void runTurn(`(${h.name}, in the call) ${text}`);
+		};
+	}
+
+	// The agent speaks first: greeting, what the product does, first tour stop.
+	void runTurn();
+
 	client.on('close', () => {
 		log(id, 'voice.disconnected');
-		clearTimeout(heardTimer);
+		clearTimeout(micGap);
+		if (session.call) session.call.onHeard = undefined;
+		if (session.pace === speechIdle) session.pace = undefined;
 		stopSpeaking();
 		if (flux?.readyState === WebSocket.OPEN) flux.send(JSON.stringify({ type: 'CloseStream' }));
 		flux?.close();

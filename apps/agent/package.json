@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch --env-file-if-exists=../.env --env-file-if-exists=.env src/server.ts",
+    "dev": "node --watch-path=src --import ./src/env.ts src/server.ts",
     "start": "node --env-file-if-exists=../.env --env-file-if-exists=.env src/server.ts",
     "check": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/check-llm.ts",
     "smoke": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/smoke.ts",

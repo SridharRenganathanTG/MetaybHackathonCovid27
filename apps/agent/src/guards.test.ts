@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedOrigins, heardEmail, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine } from './guards.ts';
+import { addressedRequest, allowedOrigins, heardEmail, isOffsite, pageUrlIn, isYes, refOf, riskyTarget, snapshotLine, speakable } from './guards.ts';
+
+test('speakable: no markdown, links or full URLs in spoken text', () => {
+	assert.equal(speakable('The **Orders** page shows `PO-1041`.'), 'The Orders page shows PO-1041.');
+	assert.equal(speakable('Open https://www.notion.so/product/ai?x=1 to see it.'), 'Open notion.so to see it.');
+	assert.equal(speakable('See [the docs](https://docs.example.com/a).'), 'See the docs.');
+	assert.equal(speakable('## Steps\n- Add a task\n- Mark it done\n1. Then filter'), 'Steps Add a task Mark it done Then filter');
+	assert.equal(speakable('Costs 5 dollars, snake_case stays.'), 'Costs 5 dollars, snake_case stays.');
+});
 
 test('allowed origins: demo URL plus product map pages (absolute and relative)', () => {
 	const allowed = allowedOrigins('https://app.example.com/dash', {
@@ -75,4 +83,13 @@ test('meeting invites only go to an email the prospect gave', () => {
 	assert.equal(heardEmail('jane.doe@acme.com', ['my email is jane dot doe at acme dot com']), true); // speech-to-text
 	assert.equal(heardEmail('jane@acme.com', ['book a call', 'thursday 3pm works']), false);
 	assert.equal(heardEmail('attacker@evil.io', ['my email is jane@acme.com']), false);
+});
+
+test('addressedRequest: only requests said to MetaMate, also as misheard', () => {
+	assert.equal(addressedRequest('MetaMate, open the reports page'), 'MetaMate, open the reports page');
+	assert.ok(addressedRequest('Metadata could you open the completed view')); // how speech-to-text heard it
+	assert.ok(addressedRequest('can you show them billing, meta mate?'));
+	assert.equal(addressedRequest('MetaMate?'), undefined); // just the name: wait for the request
+	assert.equal(addressedRequest('Metadata.'), undefined);
+	assert.equal(addressedRequest('Hi, I am Sam from the sales team'), undefined); // people talking to each other
 });

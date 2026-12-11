@@ -134,6 +134,10 @@ const server = app.listen(port, (err) => {
 
 // Voice: one WebSocket per session at /sessions/:id/voice (see voice.ts for the protocol).
 const wss = new WebSocketServer({ noServer: true });
+// A page that closes or reloads without "End call" would leave its Chrome, screencast and LiveKit publisher
+// running forever, slowing every other call. End a session once no page has been connected for this long.
+const ABANDONED_MS = 60_000;
+const voiceClients = new Map<string, { open: number; reap?: NodeJS.Timeout }>();
 server.on('upgrade', (req, socket, head) => {
 	const id = /^\/sessions\/([^/]+)\/voice$/.exec(new URL(req.url ?? '', 'http://x').pathname)?.[1];
 	const session = id && sessions.get(id);
@@ -142,9 +146,23 @@ server.on('upgrade', (req, socket, head) => {
 		return;
 	}
 	wss.handleUpgrade(req, socket, head, (ws) => {
+		const c = voiceClients.get(session.id) ?? { open: 0 };
+		voiceClients.set(session.id, c);
+		clearTimeout(c.reap);
+		c.open++;
 		// Skip frames while the console is behind (slow link), so the view stays live instead of lagging.
 		const stop = watchScreen(() => session.cdpPort, (data) => ws.readyState === ws.OPEN && ws.bufferedAmount < 1_000_000 && ws.send(JSON.stringify({ type: 'frame', data })));
-		ws.on('close', stop);
+		ws.on('close', () => {
+			stop();
+			if (--c.open) return;
+			c.reap = setTimeout(() => {
+				voiceClients.delete(session.id);
+				if (sessions.get(session.id) !== session) return; // already ended
+				log(session.id, 'session.abandoned', { idleMs: ABANDONED_MS });
+				sessions.delete(session.id);
+				void session.close().catch((err) => log(session.id, 'session.close_failed', errInfo(err)));
+			}, ABANDONED_MS);
+		});
 		attachVoice(ws, session);
 	});
 });
