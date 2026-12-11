@@ -6,6 +6,7 @@ import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotoc
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { z } from 'zod';
 
 const CLI = join(dirname(createRequire(import.meta.url).resolve('@cocal/google-calendar-mcp/package.json')), 'build', 'index.js');
 // The agent only reads free/busy and creates events: no listing, editing or deleting someone's calendar.
@@ -14,6 +15,12 @@ const ENABLED = 'get-freebusy,create-event';
 export const calendarEnabled = !!process.env.GOOGLE_OAUTH_CREDENTIALS;
 export const CALENDAR_ID = process.env.CALENDAR_ID || 'primary';
 export const TIME_ZONE = process.env.CALENDAR_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** Whose calendar check_availability reads. Another account's email works once that calendar is shared with the authorised one. */
+export const AVAILABILITY_CALENDAR_ID = process.env.AVAILABILITY_CALENDAR_ID || CALENDAR_ID;
+/** Colleagues invited when the agent brings a person into the call, and to booked follow-ups. */
+export const TEAM_EMAILS = z.array(z.email()).parse((process.env.TEAM_INVITE_EMAILS ?? '').split(',').map((e) => e.trim()).filter(Boolean));
+/** Where people on other devices open the web app; join links point here. */
+export const PUBLIC_WEB_URL = (process.env.PUBLIC_WEB_URL || process.env.WEB_URL || 'http://localhost:3000').replace(/\/$/, '');
 
 let client: Promise<Client> | undefined;
 
@@ -37,11 +44,28 @@ async function call(name: string, args: Record<string, unknown>) {
 	return { ok: !res.isError, text };
 }
 
-/** Busy slots on the sales calendar between two ISO times. */
+/** Busy slots on the availability calendar between two ISO times. */
 export const freeBusy = (from: string, to: string) =>
-	call('get-freebusy', { calendars: [{ id: CALENDAR_ID }], timeMin: from, timeMax: to, timeZone: TIME_ZONE });
+	call('get-freebusy', { calendars: [{ id: AVAILABILITY_CALENDAR_ID }], timeMin: from, timeMax: to, timeZone: TIME_ZONE });
 
-/** Creates the event with a Google Meet link and emails the invite to the prospect. */
+const team = (except = '') => TEAM_EMAILS.filter((e) => e.toLowerCase() !== except.toLowerCase()).map((email) => ({ email }));
+
+/** Invites the team (TEAM_INVITE_EMAILS) to an event, e.g. "join the live call now" with the join link as location. */
+export async function inviteTeam(m: { summary: string; description: string; location: string; start: Date; end: Date }) {
+	return call('create-event', {
+		calendarId: CALENDAR_ID,
+		summary: m.summary,
+		description: m.description,
+		location: m.location,
+		start: m.start.toISOString(),
+		end: m.end.toISOString(),
+		timeZone: TIME_ZONE,
+		attendees: team(),
+		sendUpdates: 'all',
+	});
+}
+
+/** Creates the event with a Google Meet link and emails the invite to the prospect and the team. */
 export async function bookMeeting(m: { email: string; name?: string; start: string; end: string; summary: string; description: string }) {
 	const out = await call('create-event', {
 		calendarId: CALENDAR_ID,
@@ -50,7 +74,7 @@ export async function bookMeeting(m: { email: string; name?: string; start: stri
 		start: m.start,
 		end: m.end,
 		timeZone: TIME_ZONE,
-		attendees: [{ email: m.email, ...(m.name ? { displayName: m.name } : {}) }],
+		attendees: [{ email: m.email, ...(m.name ? { displayName: m.name } : {}) }, ...team(m.email)],
 		sendUpdates: 'all',
 		conferenceData: { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } },
 	});

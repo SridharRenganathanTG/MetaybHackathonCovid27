@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { DemoSession } from './agent.ts';
 import { joinCall } from './livekit.ts';
+import { PUBLIC_WEB_URL } from './calendar.ts';
 import { attachVoice } from './voice.ts';
 import { watchScreen } from './screencast.ts';
 import { errInfo, log } from './log.ts';
@@ -75,6 +76,8 @@ app.post('/sessions', needPasscode, async (req, res) => {
 	if (!body.success) return res.status(400).json({ error: z.prettifyError(body.error) });
 	const session = await DemoSession.start(body.data.url, body.data.productMap);
 	sessions.set(session.id, session);
+	// The web app names rooms demo-<its session id>, and its join page is /join/<that id>.
+	if (body.data.room?.startsWith('demo-')) session.joinLink = `${PUBLIC_WEB_URL}/join/${body.data.room.slice('demo-'.length)}`;
 	if (body.data.room) {
 		try {
 			session.call = await joinCall(session.id, body.data.room, () => session.cdpPort, (text, from) => void chatTurn(session, text, from));
@@ -101,7 +104,7 @@ async function chatTurn(session: DemoSession, text: string, from: string) {
 	try {
 		const r = await session.ask(text, (e) => {
 			if (e.type === 'say' && !e.filler) void say(e.text);
-			if (e.type === 'escalate') void say(`Bringing in a ${e.department} colleague: ${e.reason}`);
+			if (e.type === 'escalate') void say(`Bringing in a ${e.department} colleague: ${e.reason}${e.joinLink ? `\nJoin the call: ${e.joinLink}` : ''}`);
 			if (e.type === 'meeting') void say(`Follow-up call booked for ${e.start}; the invite went to ${e.email}.${e.meetLink ? ` Meet link: ${e.meetLink}` : ''}`);
 		});
 		if (r.stopped !== 'interrupted' && r.message && r.message !== r.narration.at(-1)) await say(r.message);

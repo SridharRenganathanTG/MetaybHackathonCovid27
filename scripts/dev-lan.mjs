@@ -37,6 +37,8 @@ const children = [
   run("agent", "apps/agent", "node", ["--use-system-ca", "--watch", "--env-file-if-exists=../.env", "--env-file-if-exists=.env", "src/server.ts"], {
     PORT: AGENT_PORT,
     WEB_URL: `https://localhost:${WEB_PORT}`,
+    // Join links in team invites must work on other devices.
+    PUBLIC_WEB_URL: process.env.PUBLIC_WEB_URL || `https://${ips[0] ?? "localhost"}:${WEB_PORT}`,
   }),
 ];
 

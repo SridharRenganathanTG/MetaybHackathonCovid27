@@ -27,6 +27,12 @@ if (!existsSync(path.join(root, "apps/web/.next/BUILD_ID"))) {
   process.exit(1);
 }
 
+const lanIps = () =>
+  Object.values(networkInterfaces())
+    .flat()
+    .filter((a) => a && a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254."))
+    .map((a) => a.address);
+
 const run = (name, cwd, cmd, args, env = {}) => {
   const child = spawn(cmd, args, {
     cwd: path.join(root, cwd),
@@ -48,6 +54,8 @@ const children = [
   run("agent", "apps/agent", "node", ["--env-file-if-exists=../.env", "--env-file-if-exists=.env", "src/server.ts"], {
     PORT: String(AGENT_PORT),
     WEB_URL: `http://localhost:${NEXT_PORT}`, // LiveKit token fetch, straight to next start
+    // Join links in team invites must work on other devices.
+    PUBLIC_WEB_URL: process.env.PUBLIC_WEB_URL || `https://${lanIps()[0] ?? "localhost"}:${PORT}`,
   }),
 ];
 
@@ -85,10 +93,7 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  const ips = Object.values(networkInterfaces())
-    .flat()
-    .filter((a) => a && a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254."))
-    .map((a) => a.address);
+  const ips = lanIps();
   console.log("\nProduction build. Open from other devices on this network (accept the certificate warning once):");
   for (const ip of ips) console.log(`  https://${ip}:${PORT}`);
   console.log(`On this machine: https://localhost:${PORT}\n`);

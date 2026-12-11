@@ -13,6 +13,7 @@
     "test": "node --test src/*.test.ts",
     "typecheck": "tsc --noEmit",
     "call-sim": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/call-sim.ts",
+    "mail-test": "node --env-file-if-exists=../.env --env-file-if-exists=.env scripts/mail-test.ts",
     "calendar-auth": "node --env-file-if-exists=../.env --env-file-if-exists=.env ../../node_modules/@cocal/google-calendar-mcp/build/index.js auth"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
     "@playwright/mcp": "^0.0.86",
     "express": "^5.3.0",
     "jpeg-js": "^0.4.4",
+    "nodemailer": "^10.6.6",
     "openai": "^7.72.0",
     "ws": "^8.23.2",
     "zod": "^4.6.7"
@@ -29,6 +31,7 @@
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/ws": "^8.18.2",
     "typescript": "^7.0.2"
   }
