@@ -9,7 +9,7 @@ const builtWith = ["NVIDIA Nemotron", "Deepgram", "LiveKit", "Playwright", "Next
 
 export default function Home() {
   return (
-    <div className="bg-aurora flex flex-1 flex-col">
+    <div className="mm-landing bg-aurora flex flex-1 flex-col">
       {/* Floats over the hero, see-through at the top; turns to frosted glass once you scroll */}
       <header className="mm-header fixed inset-x-0 top-0 z-30 border-b border-transparent">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6">

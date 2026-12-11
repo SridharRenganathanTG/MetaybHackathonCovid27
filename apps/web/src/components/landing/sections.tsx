@@ -5,7 +5,7 @@ import { StartDemoButton } from "./start-demo-dialog";
 
 /*
  * The landing page's story, after the hero. One idea runs through it: colour says who is leading the demo.
- * The cool gradient is MetaMate, the warm orange is a person from your team, and the handoff between them
+ * The cool gradient is MetaMate, violet is a person from your team, and the handoff between them
  * is the moment every section points at.
  */
 
@@ -103,14 +103,6 @@ const steps = [
   },
 ] as const;
 
-// Where each step's snippet flies in from before it settles under its step.
-const landing = [
-  { mx: "-70px", my: "40px", mr: "-7deg" },
-  { mx: "0px", my: "90px", mr: "5deg", d: "4%" },
-  { mx: "60px", my: "50px", mr: "8deg", d: "8%" },
-  { mx: "110px", my: "-20px", mr: "-6deg", d: "12%" },
-];
-
 function Journey() {
   return (
     <section id="how" className="mx-auto max-w-6xl scroll-mt-20 px-6 py-24">
@@ -118,17 +110,17 @@ function Journey() {
         title="How a demo goes"
         text="MetaMate leads the walkthrough. Your team takes over for the moments only a person should handle."
       />
-      <ol className="relative mt-14 grid gap-10 lg:grid-cols-4 lg:gap-6">
+      <ol className="relative mt-14 grid gap-10 [view-timeline-name:--mm-steps] lg:grid-cols-4 lg:gap-6">
         {/* Who leads, as a line: cool while MetaMate drives, warm when a person steps in */}
         <div
           aria-hidden="true"
-          className="mm-draw absolute top-[11px] right-[calc(25%-30px)] left-3 hidden h-[3px] rounded-full bg-[linear-gradient(90deg,#1ec4f2_0%,#5a6cf2_35%,#a63ee0_52%,#d9531e_62%,#d9531e_78%,#cdd3e7_100%)] lg:block"
+          className="mm-draw absolute top-[11px] right-[calc(25%-30px)] left-3 hidden h-[3px] rounded-full bg-[linear-gradient(90deg,#1ec4f2_0%,#5a6cf2_35%,#a63ee0_52%,#7c3aed_62%,#7c3aed_78%,#cdd3e7_100%)] lg:block"
         />
         {steps.map((s, i) => (
-          <li key={s.title} className="relative">
+          <li key={s.title} className="relative" style={{ "--d": `${i * 4}%` } as React.CSSProperties}>
             <span
               className={cn(
-                "relative z-10 flex size-6 items-center justify-center rounded-full text-xs font-semibold text-white ring-4 ring-[#f8f9fe]",
+                "mm-dot relative z-10 flex size-6 items-center justify-center rounded-full text-xs font-semibold text-white ring-4 ring-[#f8f9fe]",
                 s.lead === "ai" ? "bg-brand" : s.lead === "human" ? "bg-human" : "bg-fg",
               )}
             >
@@ -144,9 +136,7 @@ function Journey() {
             </p>
             <h3 className="mt-1 text-lg font-semibold tracking-tight">{s.title}</h3>
             <p className="mt-1.5 max-w-[34ch] text-sm leading-6 text-muted">{s.text}</p>
-            <div className="mm-assemble mt-5" style={v(landing[i])}>
-              {s.visual}
-            </div>
+            <div className="mm-lit mt-5">{s.visual}</div>
           </li>
         ))}
       </ol>
@@ -170,14 +160,14 @@ function Handoff() {
   return (
     <section
       id="handoff"
-      className="scroll-mt-20 bg-[linear-gradient(180deg,transparent,rgb(234_88_12/0.05)_30%,rgb(234_88_12/0.05)_70%,transparent)] py-24"
+      className="scroll-mt-20 bg-[linear-gradient(180deg,transparent,rgb(90_108_242/0.05)_30%,rgb(166_62_224/0.05)_70%,transparent)] py-24"
     >
       <div className="mx-auto grid max-w-6xl items-center gap-14 px-6 lg:grid-cols-[1fr_1.05fr]">
         <div>
-          <h2 className="max-w-[18ch] text-4xl leading-[1.08] font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+          <h2 className="max-w-[18ch] text-4xl leading-[1.08] font-display font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
             <Words text="When a question needs a person, they join the same call." />
           </h2>
-          <p className="mt-5 max-w-[52ch] text-lg leading-8 text-muted">
+          <p className="mm-fade mt-5 max-w-[52ch] text-lg leading-8 text-muted">
             Most demo bots end with “someone will get back to you”. MetaMate brings that someone in while the prospect
             is still interested.
           </p>
@@ -185,8 +175,8 @@ function Handoff() {
             {handoffPoints.map(([t, d]) => (
               <div
                 key={t}
-                className="mm-assemble border-l-2 border-human/40 pl-4"
-                style={v({ mx: "-40px", my: "0px", d: `${handoffPoints.findIndex(([x]) => x === t) * 5}%` })}
+                className="mm-fade border-l-2 border-human/40 pl-4"
+                style={{ "--d": `${handoffPoints.findIndex(([x]) => x === t) * 4}%` } as React.CSSProperties}
               >
                 <dt className="font-semibold">{t}</dt>
                 <dd className="mt-1 text-sm leading-6 text-muted">{d}</dd>
@@ -196,11 +186,8 @@ function Handoff() {
         </div>
 
         {/* The moment itself */}
-        <div className="relative" aria-hidden="true">
-          <div
-            className="mm-assemble rounded-[28px] border border-line bg-canvas p-5 shadow-panel"
-            style={v({ mx: "80px", my: "30px", mr: "4deg" })}
-          >
+        <div className="mm-scene relative" aria-hidden="true">
+          <div className="mm-scene-in rounded-[28px] border border-line bg-canvas p-5 shadow-panel">
             <div className="grid grid-cols-3 gap-2.5">
               <Tile name="MetaMate AI" role="Listening">
                 <span className="flex size-11 items-center justify-center rounded-full bg-canvas shadow-[0_0_0_2px_#1ec4f2,0_0_0_5px_rgb(166_62_224/0.3)]">
@@ -212,17 +199,14 @@ function Handoff() {
                   AK
                 </span>
               </Tile>
-              <Tile name="Vinayaka" role="Sales · Presenting" warm>
+              <Tile name="Vinayaka" role="Sales · Presenting" warm className="mm-join">
                 <span className="flex size-11 items-center justify-center rounded-full bg-human text-xs font-semibold text-white">
                   VI
                 </span>
               </Tile>
             </div>
 
-            <div
-              className="mm-assemble mt-4 rounded-2xl border border-human/25 bg-human-soft p-4"
-              style={v({ mx: "0px", my: "70px", mr: "-4deg", d: "10%" })}
-            >
+            <div className="mm-unfold mt-4 rounded-2xl border border-human/25 bg-human-soft p-4">
               <div className="text-xs font-medium text-human">The brief Vinayaka read before joining</div>
               <p className="mt-2 font-medium">“What would enterprise pricing be for 200 stores?”</p>
               <div className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
@@ -236,13 +220,10 @@ function Handoff() {
             </div>
 
             <div className="mt-4 space-y-2.5 text-sm">
-              <div
-                className="mm-assemble flex items-center gap-2 rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-xs"
-                style={v({ mx: "-60px", my: "0px", d: "18%" })}
-              >
+              <div className="mm-wipe flex items-center gap-2 rounded-xl border border-brand/20 bg-brand-soft px-3 py-2 text-xs">
                 <span className="text-brand">⚡</span> Vinayaka is sharing their screen. MetaMate is listening quietly.
               </div>
-              <div className="flex gap-2.5">
+              <div className="mm-say flex gap-2.5">
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-human text-[10px] font-semibold text-white">
                   VI
                 </span>
@@ -268,12 +249,9 @@ function TwoWays() {
         title="Two ways to run a demo"
         text="Visitors choose. Both run on your real product, and both can end with a person on the call."
       />
-      <div className="mt-12 grid gap-6 lg:grid-cols-2">
-        <div
-          className="mm-assemble rounded-[28px] border border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#1ec4f2,#5a6cf2,#a63ee0)_border-box] p-8 shadow-panel"
-          style={v({ mx: "-120px", my: "20px", mr: "-5deg" })}
-        >
-          <h3 className="text-2xl font-semibold tracking-tight">MetaMate, right now</h3>
+      <div className="mm-split mt-12 grid gap-6 lg:grid-cols-2">
+        <div className="mm-split-l relative rounded-[28px] border border-transparent bg-[linear-gradient(#fff,#fff)_padding-box,linear-gradient(135deg,#1ec4f2,#5a6cf2,#a63ee0)_border-box] p-8 shadow-panel">
+          <h3 className="font-display text-2xl font-semibold tracking-tight">MetaMate, right now</h3>
           <p className="mt-2 text-muted">For the visitor who wants to see it today, at 11 pm, from anywhere.</p>
           <ul className="mt-6 space-y-3 text-sm">
             {[
@@ -288,11 +266,8 @@ function TwoWays() {
           </ul>
         </div>
 
-        <div
-          className="mm-assemble rounded-[28px] border border-human/30 bg-[linear-gradient(160deg,rgb(234_88_12/0.07),#fff_55%)] p-8 shadow-panel"
-          style={v({ mx: "120px", my: "20px", mr: "5deg", d: "4%" })}
-        >
-          <h3 className="text-2xl font-semibold tracking-tight">With a specialist, booked</h3>
+        <div className="mm-split-r relative rounded-[28px] border border-human/30 bg-[linear-gradient(160deg,rgb(90_108_242/0.08),rgb(166_62_224/0.05)_35%,#fff_60%),linear-gradient(#fff,#fff)] p-8 shadow-panel">
+          <h3 className="font-display text-2xl font-semibold tracking-tight">With a specialist, booked</h3>
           <p className="mt-2 text-muted">For bigger deals, where a person should be there from the start.</p>
           <ul className="mt-6 space-y-3 text-sm">
             {[
@@ -315,9 +290,9 @@ function TwoWays() {
             ].map(([t, s], i) => (
               <div
                 key={t}
-                style={{ "--d": `${i * 4}%` } as React.CSSProperties}
+                style={{ "--d": `${i * 3}%` } as React.CSSProperties}
                 className={cn(
-                  "mm-pop rounded-lg border py-2 text-center text-xs",
+                  "mm-fade rounded-lg border py-2 text-center text-xs",
                   s === "booked" && "border-human/30 bg-human-soft text-human",
                   s === "free" && "border-line bg-canvas",
                   s === "picked" && "bg-brand-gradient border-transparent text-white",
@@ -354,11 +329,13 @@ function Compare() {
         title="A recorded tour can't answer back"
         text="Tours are fine for a first look. Buyers decide on the questions."
       />
-      <div
-        className="mm-assemble mt-10 overflow-hidden rounded-[24px] border border-line bg-canvas shadow-panel"
-        style={v({ my: "60px", mr: "-2deg" })}
-      >
-        <table className="w-full text-left text-sm">
+      <div className="mm-fade relative mt-10 overflow-hidden rounded-[24px] border border-line bg-canvas shadow-panel [view-timeline-name:--mm-table]">
+        {/* The MetaMate column, filling from the top */}
+        <div
+          aria-hidden="true"
+          className="mm-fill absolute inset-y-0 right-0 w-40 bg-[linear-gradient(180deg,rgb(90_108_242/0.09),rgb(166_62_224/0.07))]"
+        />
+        <table className="relative w-full text-left text-sm">
           <thead>
             <tr className="border-b border-line">
               <th className="px-5 py-4 font-medium text-muted">
@@ -380,7 +357,7 @@ function Compare() {
                   {tour === "no" ? <Mark kind="no" /> : tour === "some" ? "Partly" : <Mark kind="yes" />}
                 </td>
                 <td className="px-5 py-4 text-center">
-                  <span className="mm-pop inline-block" style={{ "--d": `${i * 5}%` } as React.CSSProperties}>
+                  <span className="mm-tick inline-block" style={{ "--d": `${i * 4}%` } as React.CSSProperties}>
                     <Mark kind="yes" />
                   </span>
                 </td>
@@ -399,10 +376,7 @@ function AfterTheCall() {
   return (
     <section className="mx-auto grid max-w-6xl items-center gap-14 px-6 py-24 lg:grid-cols-[1.05fr_1fr]">
       <div className="order-2 lg:order-1" aria-hidden="true">
-        <div
-          className="mm-assemble rounded-[28px] border border-line bg-canvas p-6 shadow-panel"
-          style={v({ mx: "-100px", my: "40px", mr: "-5deg" })}
-        >
+        <div className="mm-print rounded-[28px] border border-line bg-canvas p-6 shadow-panel">
           <div className="flex items-baseline justify-between">
             <div>
               <div className="font-semibold">StockPilot live demo</div>
@@ -410,7 +384,9 @@ function AfterTheCall() {
             </div>
             <div className="text-right">
               <div className="text-2xl font-semibold text-human">Hot</div>
-              <div className="text-xs text-muted">78 of 100</div>
+              <div className="text-xs text-muted">
+                <span className="mm-score" /> of 100
+              </div>
             </div>
           </div>
           <div className="mt-5 space-y-2">
@@ -425,9 +401,8 @@ function AfterTheCall() {
               >
                 <span>{q}</span>
                 <span
-                  style={{ "--d": `${10 + i * 6}%` } as React.CSSProperties}
                   className={cn(
-                    "mm-pop shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                    "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
                     t === "ai" ? "bg-brand-soft text-brand-light" : "bg-human-soft text-human",
                   )}
                 >
@@ -446,10 +421,10 @@ function AfterTheCall() {
         </div>
       </div>
       <div className="order-1 lg:order-2">
-        <h2 className="max-w-[16ch] text-4xl leading-[1.08] font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+        <h2 className="max-w-[16ch] text-4xl leading-[1.08] font-display font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
           <Words text="Sales gets the story, not a recording." />
         </h2>
-        <p className="mt-5 max-w-[50ch] text-lg leading-8 text-muted">
+        <p className="mm-fade mt-5 max-w-[50ch] text-lg leading-8 text-muted">
           Every demo ends with a report: how interested they are, what they asked, which answers needed a person, and
           what to do next. Copy it into your CRM or save it as a PDF.
         </p>
@@ -488,13 +463,9 @@ function Faq() {
   return (
     <section id="faq" className="mx-auto max-w-3xl scroll-mt-20 px-6 py-24">
       <SectionHead title="Questions" />
-      <div className="mt-8 divide-y divide-line rounded-[24px] border border-line bg-canvas shadow-panel">
+      <div className="mm-fade mt-8 divide-y divide-line rounded-[24px] border border-line bg-canvas shadow-panel">
         {faqs.map(([q, a], i) => (
-          <details
-            key={q}
-            className="mm-assemble group px-6 py-1 [&_summary::-webkit-details-marker]:hidden"
-            style={v({ mx: i % 2 ? "40px" : "-40px", my: "0px", d: `${i * 3}%` })}
-          >
+          <details key={q} className="group px-6 py-1 [&_summary::-webkit-details-marker]:hidden">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 font-medium focus-visible:outline-2 focus-visible:outline-brand">
               {q}
               <span className="text-xl leading-none text-subtle transition group-open:rotate-45">+</span>
@@ -509,19 +480,16 @@ function Faq() {
 
 /* ── Small pieces ────────────────────────────────────────────────────────────────────── */
 
-/** Scroll-animation offsets for one element: where it starts from and when it moves. */
-function v({ mx, my, mr, d }: { mx?: string; my?: string; mr?: string; d?: string }) {
-  return { "--mx": mx, "--my": my, "--mr": mr, "--d": d } as React.CSSProperties;
-}
-
-/** A heading whose words rise into place one after another as it scrolls into view. */
+/** A heading whose words slide up from behind their line, one after another, as it scrolls into view. */
 function Words({ text }: { text: string }) {
   return (
     <>
       {text.split(" ").map((w, i, all) => (
-        <span key={i} className="mm-word" style={{ "--i": i } as React.CSSProperties}>
-          {w}
-          {i < all.length - 1 ? "\u00a0" : ""}
+        <span key={i}>
+          <span className="mm-mask">
+            <span style={{ "--i": i } as React.CSSProperties}>{w}</span>
+          </span>
+          {i < all.length - 1 ? " " : ""}
         </span>
       ))}
     </>
@@ -531,11 +499,11 @@ function Words({ text }: { text: string }) {
 function SectionHead({ title, text }: { title: string; text?: string }) {
   return (
     <div className="max-w-2xl">
-      <h2 className="text-4xl leading-[1.08] font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
+      <h2 className="text-4xl leading-[1.08] font-display font-semibold tracking-[-0.03em] text-balance sm:text-5xl">
         <Words text={title} />
       </h2>
       {text && (
-        <p className="mm-assemble mt-4 text-lg leading-8 text-muted" style={v({ my: "24px", d: "6%" })}>
+        <p className="mm-fade mt-4 text-lg leading-8 text-muted" style={{ "--d": "6%" } as React.CSSProperties}>
           {text}
         </p>
       )}
@@ -549,7 +517,9 @@ function MiniCard({ children, tone }: { children: ReactNode; tone?: "human" }) {
       aria-hidden="true"
       className={cn(
         "rounded-2xl border bg-canvas p-3.5 shadow-panel",
-        tone === "human" ? "border-human/30 bg-[linear-gradient(160deg,rgb(234_88_12/0.06),#fff)]" : "border-line",
+        tone === "human"
+          ? "border-human/30 bg-[linear-gradient(160deg,rgb(90_108_242/0.07),rgb(166_62_224/0.04)_40%,#fff)]"
+          : "border-line",
       )}
     >
       {children}
@@ -557,10 +527,23 @@ function MiniCard({ children, tone }: { children: ReactNode; tone?: "human" }) {
   );
 }
 
-function Tile({ name, role, warm, children }: { name: string; role: string; warm?: boolean; children: ReactNode }) {
+function Tile({
+  name,
+  role,
+  warm,
+  className,
+  children,
+}: {
+  name: string;
+  role: string;
+  warm?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <div
       className={cn(
+        className,
         "flex flex-col items-center rounded-2xl border px-2 py-3.5 text-center",
         warm ? "border-human ring-2 ring-human/25" : "border-line",
       )}

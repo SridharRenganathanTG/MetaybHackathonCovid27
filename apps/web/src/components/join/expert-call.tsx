@@ -16,11 +16,16 @@ export function ExpertCall({
   name,
   prospectName,
   onLeave,
+  startMic = true,
+  startCam = true,
 }: {
   sessionId: string;
   name: string;
   prospectName: string;
   onLeave: () => void;
+  /** Chosen on the join screen */
+  startMic?: boolean;
+  startCam?: boolean;
 }) {
   const [state, setState] = useState<"connecting" | "live" | "error">("connecting");
   const [error, setError] = useState("");
@@ -29,8 +34,8 @@ export function ExpertCall({
   const [prospectHere, setProspectHere] = useState(false);
   const [prospectSpeaking, setProspectSpeaking] = useState(false);
   const [selfCam, setSelfCam] = useState<MediaStream | null>(null);
-  const [micOn, setMicOn] = useState(true);
-  const [camOn, setCamOn] = useState(true);
+  const [micOn, setMicOn] = useState(startMic);
+  const [camOn, setCamOn] = useState(startCam);
   const [sharing, setSharing] = useState(false);
   const roomRef = useRef<Room | null>(null);
   const screenRef = useRef<HTMLVideoElement>(null);
@@ -91,15 +96,19 @@ export function ExpertCall({
         setProspectHere([...room.remoteParticipants.values()].some(isProspect));
         setState("live");
 
-        await room.localParticipant.setMicrophoneEnabled(true, {
-          echoCancellation: true,
-          noiseSuppression: true,
-        });
-        const cam = await room.localParticipant
-          .setCameraEnabled(true, { resolution: { width: 640, height: 360 } })
-          .catch(() => undefined);
-        if (cam?.track) setSelfCam(new MediaStream([cam.track.mediaStreamTrack]));
-        else setCamOn(false);
+        if (startMic) {
+          await room.localParticipant.setMicrophoneEnabled(true, {
+            echoCancellation: true,
+            noiseSuppression: true,
+          });
+        }
+        if (startCam) {
+          const cam = await room.localParticipant
+            .setCameraEnabled(true, { resolution: { width: 640, height: 360 } })
+            .catch(() => undefined);
+          if (cam?.track) setSelfCam(new MediaStream([cam.track.mediaStreamTrack]));
+          else setCamOn(false);
+        }
       } catch (err) {
         if (cancelled) return;
         setError((err as Error).message);
