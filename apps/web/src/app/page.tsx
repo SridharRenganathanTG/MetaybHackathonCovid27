@@ -2,27 +2,9 @@ import Link from "next/link";
 import Image from "next/image";
 import { HeroBackdrop } from "@/components/brand/hero-backdrop";
 import { Logo, LogoMark } from "@/components/brand/logo";
+import { LandingSections } from "@/components/landing/sections";
 import { StartDemoButton } from "@/components/landing/start-demo-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-
-const steps = [
-  {
-    n: "01",
-    title: "Start instantly",
-    body: "A prospect asks for a demo and MetaMate opens it right away, full screen. It logs in to the real product and walks them through it by voice.",
-  },
-  {
-    n: "02",
-    title: "Bring in an expert",
-    body: "When a question needs a human, the right person gets a brief on their phone and joins the same call with full context.",
-  },
-  {
-    n: "03",
-    title: "Learn from every call",
-    body: "Each call ends with a report: what they asked, where they got stuck and when a person stepped in.",
-  },
-];
 
 const builtWith = ["NVIDIA Nemotron", "Deepgram", "LiveKit", "Playwright", "Next.js"];
 
@@ -34,9 +16,20 @@ export default function Home() {
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-6">
           <Logo />
           <nav className="flex items-center gap-1">
-            <a href="#how" className="hidden rounded-lg px-3 py-2 text-sm text-muted hover:text-fg sm:block">
-              How it works
-            </a>
+            {[
+              ["#how", "How it works"],
+              ["#handoff", "Handoff"],
+              ["#ways", "Two ways"],
+              ["#faq", "Questions"],
+            ].map(([href, label]) => (
+              <a
+                key={href}
+                href={href}
+                className="hidden rounded-lg px-3 py-2 text-sm text-muted hover:text-fg md:block"
+              >
+                {label}
+              </a>
+            ))}
             <StartDemoButton size="sm">Start a demo</StartDemoButton>
           </nav>
         </div>
@@ -89,23 +82,7 @@ export default function Home() {
         </section>
 
         {/* How it works */}
-        <section id="how" className="mx-auto max-w-6xl scroll-mt-20 px-6 py-20">
-          <p className="text-sm font-medium text-brand-light">How it works</p>
-          <h2 className="mt-2 max-w-xl text-3xl font-semibold tracking-tight">
-            The agent runs the demo. Your team handles what only people can.
-          </h2>
-
-          <div className="mt-10 grid gap-4 md:grid-cols-3">
-            {steps.map((s) => (
-              <Card key={s.n} className="relative overflow-hidden p-6 shadow-panel transition hover:-translate-y-0.5">
-                <span className="bg-brand-gradient absolute inset-x-0 top-0 h-[3px]" />
-                <span className="text-gradient font-mono text-sm font-semibold">{s.n}</span>
-                <h3 className="mt-3 text-lg font-semibold">{s.title}</h3>
-                <p className="mt-2 text-sm leading-6 text-muted">{s.body}</p>
-              </Card>
-            ))}
-          </div>
-        </section>
+        <LandingSections />
       </main>
 
       <Footer />
@@ -374,23 +351,30 @@ function Footer() {
         </div>
 
         <div>
-          <div className="text-xs font-semibold tracking-wider text-subtle uppercase">Product</div>
+          <div className="text-sm font-semibold text-fg">Product</div>
           <ul className="mt-3 space-y-2 text-sm">
             <li>
               <a href="#how" className="text-muted hover:text-fg">
                 How it works
               </a>
             </li>
-            <li>
-              <Link href="/demo/new" className="text-muted hover:text-fg">
-                Start a demo
-              </Link>
-            </li>
+            {[
+              ["#handoff", "Human handoff"],
+              ["#ways", "Scheduling"],
+              ["#faq", "Questions"],
+              ["/demo/scheduled", "Scheduled demos"],
+            ].map(([href, label]) => (
+              <li key={href}>
+                <a href={href} className="text-muted hover:text-fg">
+                  {label}
+                </a>
+              </li>
+            ))}
           </ul>
         </div>
 
         <div>
-          <div className="text-xs font-semibold tracking-wider text-subtle uppercase">Built with</div>
+          <div className="text-sm font-semibold text-fg">Built with</div>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {builtWith.map((t) => (
               <span key={t} className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-muted">

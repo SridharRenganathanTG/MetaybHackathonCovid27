@@ -142,7 +142,12 @@ export function ExpertCall({
   async function toggleShare() {
     const next = !sharing;
     try {
-      await roomRef.current?.localParticipant.setScreenShareEnabled(next, { audio: false });
+      await roomRef.current?.localParticipant.setScreenShareEnabled(next, {
+        audio: false,
+        selfBrowserSurface: "exclude", // don't offer this call tab itself (it would mirror endlessly)
+        surfaceSwitching: "include", // let them switch tabs without stopping
+        contentHint: "detail", // keep text sharp rather than smooth motion
+      });
       setSharing(next);
     } catch {
       setSharing(false); // cancelled the browser's picker, or not allowed

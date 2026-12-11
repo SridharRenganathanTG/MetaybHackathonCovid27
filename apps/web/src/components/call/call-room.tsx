@@ -120,6 +120,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
   const reportSaved = useRef(false);
   // Set while a teammate shares their own screen (it replaces MetaMate's browser on the stage)
   const [screenBy, setScreenBy] = useState<string | null>(null);
+  const screenByRef = useRef<string | null>(null);
   // Who asked for the demo (from the "Start a demo" popup), for the start screen, the brief and the report
   const [prospect, setProspect] = useState<Prospect | null>(null);
   const prospectRef = useRef<Prospect | null>(null);
@@ -274,6 +275,13 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
         case "screen.video":
           setVideo(e.stream);
           setScreenBy(e.by ?? null);
+          // Note it in the activity feed when a specialist starts or stops presenting.
+          if ((e.by ?? null) !== screenByRef.current) {
+            if (e.by) addLine("system", "", `${e.by} is sharing their screen. MetaMate is listening quietly.`);
+            else if (screenByRef.current)
+              addLine("system", "", `${screenByRef.current} stopped sharing. Back to MetaMate's walkthrough.`);
+            screenByRef.current = e.by ?? null;
+          }
           if (e.stream) setReady(true);
           break;
         case "prospect.hearing":
@@ -475,9 +483,10 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     voiceOnRef.current = voiceOn;
-    agentRef.current?.setMuted?.(!voiceOn);
+    // MetaMate also goes quiet while a specialist presents their own screen, so it doesn't talk over them.
+    agentRef.current?.setMuted?.(!voiceOn || screenBy !== null);
     if (!voiceOn) stopSpeaking();
-  }, [voiceOn, stopSpeaking]);
+  }, [voiceOn, screenBy, stopSpeaking]);
 
   // Call timer
   useEffect(() => {
@@ -767,6 +776,7 @@ export function CallRoom({ sessionId }: { sessionId: string }) {
             handoff={handoff}
             expertVideo={expertVideo}
             expertSpeaking={expertSpeaking}
+            expertPresenting={screenBy !== null}
             camOn={camOn}
             onToggleMic={toggleMainMic}
             onToggleCamera={() => void toggleCamera()}

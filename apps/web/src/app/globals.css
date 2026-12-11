@@ -288,3 +288,92 @@
   background: rgb(20 20 60 / 0.35);
   backdrop-filter: blur(4px);
 }
+
+/* ── Landing: pieces fly in and settle into place as you scroll (CSS scroll timelines, no JS) ──
+   Each element starts from its own offset (--mx / --my / --mr), overshoots a touch, then lands.
+   Browsers without scroll timelines, and anyone who prefers reduced motion, just see the page. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .mm-assemble {
+      animation: mm-assemble linear both;
+      animation-timeline: view();
+      animation-range: entry var(--d, 0%) cover calc(32% + var(--d, 0%));
+    }
+    .mm-word {
+      display: inline-block;
+      animation: mm-word linear both;
+      animation-timeline: view();
+      animation-range: entry calc(var(--i, 0) * 3%) cover calc(22% + var(--i, 0) * 3%);
+    }
+    .mm-draw {
+      transform-origin: left center;
+      animation: mm-draw linear both;
+      animation-timeline: view();
+      animation-range: entry 20% cover 50%;
+    }
+    .mm-pop {
+      animation: mm-pop linear both;
+      animation-timeline: view();
+      animation-range: entry calc(20% + var(--d, 0%)) cover calc(40% + var(--d, 0%));
+    }
+  }
+}
+
+@keyframes mm-assemble {
+  0% {
+    opacity: 0;
+    transform: translate(var(--mx, 0px), var(--my, 48px)) rotate(var(--mr, 0deg)) scale(0.94);
+    filter: blur(6px);
+  }
+  70% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translate(calc(var(--mx, 0px) * -0.06), calc(var(--my, 48px) * -0.06))
+      rotate(calc(var(--mr, 0deg) * -0.35)) scale(1.01);
+  }
+  85% {
+    transform: translate(0, 0) rotate(calc(var(--mr, 0deg) * 0.12)) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes mm-word {
+  0% {
+    opacity: 0;
+    transform: translateY(0.6em) rotate(4deg);
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes mm-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes mm-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(-12deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.15) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
