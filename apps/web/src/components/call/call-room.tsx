@@ -941,7 +941,13 @@ function StartGate({
               {error ??
                 "Works best with public sites or a demo account. MetaMate stays on this site and never clicks pay or delete."}
             </p>
+          </div>
+        )}
 
+        {/* The login option is shown on every start screen, including one opened with the product already chosen. */}
+        {live && (
+          <div className="w-full text-left">
+            {ready && error && <p className="mb-2 text-xs text-danger">{error}</p>}
             <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-muted">
               <input
                 type="checkbox"
