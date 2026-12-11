@@ -116,6 +116,15 @@
 }
 
 /* Teammate card entering from the right */
+@keyframes mm-caption {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes mm-slide-in {
   from {
     opacity: 0;
@@ -124,5 +133,97 @@
   to {
     opacity: 1;
     transform: translateX(0);
+  }
+}
+
+/* Landing hero: logo grows in from small and slightly above; text rises in after it */
+@keyframes mm-logo-in {
+  from {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.45);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mm-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+/* Silk waves slide by half their width (one full repeat), so the loop is seamless */
+@keyframes mm-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-1440px);
+  }
+}
+
+@keyframes mm-twinkle {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+}
+
+@utility mm-rise {
+  animation: mm-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-rise,
+  .mm-logo {
+    animation: none !important;
+  }
+}
+
+/* Landing header: clear over the hero, frosted glass after ~100px of scrolling (no JS) */
+.mm-header {
+  background: rgb(255 255 255 / 0.72);
+  backdrop-filter: blur(14px);
+  border-color: var(--color-line);
+}
+@supports (animation-timeline: scroll()) {
+  .mm-header {
+    animation: mm-header-glass linear both;
+    animation-timeline: scroll();
+    animation-range: 0 120px;
+  }
+}
+@keyframes mm-header-glass {
+  from {
+    background: rgb(255 255 255 / 0);
+    backdrop-filter: blur(0);
+    border-color: transparent;
+  }
+  to {
+    background: rgb(255 255 255 / 0.72);
+    backdrop-filter: blur(14px);
+    border-color: var(--color-line);
   }
 }

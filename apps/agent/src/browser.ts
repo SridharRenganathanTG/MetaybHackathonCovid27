@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { VIEWPORT } from './viewport.ts';
 
 // Paints a visible agent cursor in every page; see cursor.js.
 const CURSOR_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'cursor.js');
@@ -42,7 +43,7 @@ export async function openBrowser() {
 		command: process.execPath,
 		// --isolated: in-memory profile, so several sessions don't fight over one profile dir.
 		// --codegen none: drop the generated-code echo from results; fewer tokens for the model.
-		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', '1280,800', '--init-script', CURSOR_SCRIPT, '--config', config, ...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
+		args: [MCP_CLI, '--isolated', '--codegen', 'none', '--output-dir', join(tmpdir(), 'metamate-mcp'), '--viewport-size', `${VIEWPORT.width},${VIEWPORT.height}`, '--init-script', CURSOR_SCRIPT, '--config', config, ...(process.env.BROWSER_HEADLESS === 'false' ? [] : ['--headless'])],
 		stderr: 'inherit',
 	}));
 

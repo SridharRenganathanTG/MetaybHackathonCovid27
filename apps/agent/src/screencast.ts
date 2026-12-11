@@ -1,6 +1,7 @@
 // Live view of the agent's browser: Chrome's own screencast (JPEG frames, sent only when the page changes)
 // read over the DevTools port that browser.ts opens. Playwright MCP keeps driving the page; we only watch.
 import WebSocket from 'ws';
+import { VIEWPORT } from './viewport.ts';
 
 type Target = { type: string; url: string; webSocketDebuggerUrl?: string };
 
@@ -18,7 +19,7 @@ export function watchScreen(port: () => number | undefined, onFrame: (jpegBase64
 				if (page) {
 					await new Promise<void>((done) => {
 						ws = new WebSocket(page.webSocketDebuggerUrl!, { perMessageDeflate: false });
-						ws.on('open', () => ws!.send(JSON.stringify({ id: 1, method: 'Page.startScreencast', params: { format: 'jpeg', quality: 70, maxWidth: 1280, maxHeight: 800 } })));
+						ws.on('open', () => ws!.send(JSON.stringify({ id: 1, method: 'Page.startScreencast', params: { format: 'jpeg', quality: 70, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height } })));
 						ws.on('message', (raw) => {
 							const m = JSON.parse(raw.toString());
 							if (m.method !== 'Page.screencastFrame') return;
