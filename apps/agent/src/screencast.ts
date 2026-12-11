@@ -5,10 +5,33 @@ import { VIEWPORT } from './viewport.ts';
 
 type Target = { type: string; url: string; webSocketDebuggerUrl?: string };
 
-/** Calls onFrame with base64 JPEGs until the returned stop() is called. Reconnects if the browser restarts. */
-export function watchScreen(port: () => number | undefined, onFrame: (jpegBase64: string) => void) {
+/**
+ * Calls onFrame with base64 JPEGs until the returned stop() is called. Reconnects if the browser restarts.
+ * minMs caps the rate: frames in between are dropped, but the newest one is always delivered once the
+ * interval passes, so the view never ends on a stale frame. Chrome sends ~10+ fps while a page moves and
+ * every frame costs memory and main-thread time downstream.
+ */
+export function watchScreen(port: () => number | undefined, onFrame: (jpegBase64: string) => void, minMs = 0) {
 	let stopped = false;
 	let ws: WebSocket | undefined;
+	let lastAt = 0;
+	let latest: string | undefined;
+	let timer: NodeJS.Timeout | undefined;
+	const deliver = (data: string) => {
+		const wait = lastAt + minMs - Date.now();
+		if (wait <= 0 && !timer) {
+			lastAt = Date.now();
+			return onFrame(data);
+		}
+		latest = data;
+		timer ??= setTimeout(() => {
+			timer = undefined;
+			const next = latest!;
+			latest = undefined;
+			lastAt = Date.now();
+			if (!stopped) onFrame(next);
+		}, Math.max(wait, 0));
+	};
 
 	void (async () => {
 		while (!stopped) {
@@ -23,7 +46,7 @@ export function watchScreen(port: () => number | undefined, onFrame: (jpegBase64
 						ws.on('message', (raw) => {
 							const m = JSON.parse(raw.toString());
 							if (m.method !== 'Page.screencastFrame') return;
-							onFrame(m.params.data);
+							deliver(m.params.data);
 							ws!.send(JSON.stringify({ id: 2, method: 'Page.screencastFrameAck', params: { sessionId: m.params.sessionId } }));
 						});
 						ws.on('close', () => done());
@@ -37,6 +60,7 @@ export function watchScreen(port: () => number | undefined, onFrame: (jpegBase64
 
 	return () => {
 		stopped = true;
+		clearTimeout(timer);
 		ws?.close();
 	};
 }
